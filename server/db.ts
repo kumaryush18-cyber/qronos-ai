@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, like, lt, lte, ne, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/mysql-core";
 import { drizzle } from "drizzle-orm/mysql2";
@@ -3377,6 +3378,23 @@ export async function loadFreepiCredentialSlotCiphertexts() {
     // back to a slot-derived value and Gravity kept seeing a new session.
     sessionId: freepiCredentialSlots.sessionId,
   }).from(freepiCredentialSlots).orderBy(freepiCredentialSlots.slot);
+}
+
+/**
+ * Gives one slot, or every slot, a fresh session id.
+ *
+ * Why: the upstream ties a session id to an account and objects when the same id
+ * turns up from two places. A slot that was flagged that way heals with a new id,
+ * without anyone having to re-add the token.
+ */
+export async function rotateFreepiCredentialSessions(slot?: number): Promise<number> {
+  const db = await getDb();
+  if (!db) return 0;
+  const statement = db
+    .update(freepiCredentialSlots)
+    .set({ sessionId: randomUUID(), updatedAt: new Date() });
+  const updated = slot === undefined ? await statement : await statement.where(eq(freepiCredentialSlots.slot, slot));
+  return Number((updated as { rowsAffected?: number } | undefined)?.rowsAffected ?? 0);
 }
 
 /** Writes one slot, replacing whatever was there. Validation happens before this call. */

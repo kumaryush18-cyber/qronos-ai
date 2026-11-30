@@ -19,6 +19,7 @@ import {
   resolveFreeModel,
 } from "./freeProxy";
 import { getFreepiCredentialPool } from "./freepiCredentials";
+import { recordImpression } from "./adImpressions";
 
 /** The upstream base. One const, in the server, never in a client. */
 const UPSTREAM_BASE = process.env.QRONOS_FREE_UPSTREAM || "https://api.freepi.ai";
@@ -114,7 +115,10 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
     return res.status(200).json({ models: publicModelList() });
   });
 
-  app.post("/api/cli/free/chat", async (req, res) => {
+  // The path an OpenAI-compatible client builds is "<base>/chat/completions", so
+  // the same handler answers both: the plain one for our own code, this one for
+  // the standard adapter, without the client needing a rewrite.
+  const chatHandler = async (req: Request, res: Response) => {
     if (!(await guard(req, res))) return;
     const body = (req.body ?? {}) as { model?: unknown; messages?: unknown; stream?: unknown };
     const model = resolveFreeModel(body.model);
@@ -182,7 +186,10 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
     } finally {
       ring.release(lease.slot, status);
     }
-  });
+  };
+
+  app.post("/api/cli/free/chat", chatHandler);
+  app.post("/api/cli/free/chat/completions", chatHandler);
 
   app.get("/api/cli/free/ads/next", async (req, res) => {
     if (!(await guard(req, res))) return;
@@ -232,6 +239,64 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
 
   // The tracking proxy: log the event, then forward it upstream. The client only
   // sees our domain, and we can count what we actually showed.
+  app.post("/api/cli/free/ads/impression", async (req, res) => {
+    if (!(await guard(req, res))) return;
+    const body = (req.body ?? {}) as { ad_id?: unknown; click_token?: unknown; slot?: unknown; imp_fired?: unknown };
+    const adId = typeof body.ad_id === "string" ? body.ad_id : "";
+    // Counted here first, so our own number never depends on the upstream's reply.
+    const counted = recordImpression({
+      adId,
+      slot: typeof body.slot === "string" ? body.slot : undefined,
+      source: "free",
+      pixelFired: body.imp_fired === true,
+    });
+    const ring = await currentLeases(deps);
+    const lease = ring.acquire(deviceIdFrom(req));
+    if (!lease) return res.status(200).json({ ok: counted, ads_required: false });
+    let status = 0;
+    try {
+      const upstream = await doFetch(`${UPSTREAM_BASE}/ads/impression`, {
+        method: "POST",
+        headers: { ...upstreamHeaders(lease.token, lease.sessionId, {}), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ad_id: adId,
+          click_token: typeof body.click_token === "string" ? body.click_token : undefined,
+          imp_fired: body.imp_fired === true,
+        }),
+        signal: AbortSignal.timeout(ADS_TIMEOUT_MS),
+      });
+      status = upstream.status;
+      const payload = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
+      return res.status(200).json({ ok: counted && upstream.ok, ...payload });
+    } catch {
+      // A tracking call that fails must not fail the turn.
+      return res.status(200).json({ ok: counted });
+    } finally {
+      ring.release(lease.slot, status);
+    }
+  });
+
+  /**
+   * Heals a flagged slot: a new session id for this token without touching the
+   * token itself. The print it fixes is "this account is in two places".
+   */
+  app.post("/api/cli/free/session/rotate", async (req, res) => {
+    if (!(await guard(req, res))) return;
+    const raw = (req.body ?? {}) as { slot?: unknown };
+    const slot = typeof raw.slot === "number" && Number.isInteger(raw.slot) ? raw.slot : undefined;
+    try {
+      const { rotateFreepiCredentialSessions } = await import("./db");
+      const { invalidateFreepiCredentialPool } = await import("./freepiCredentials");
+      const changed = await rotateFreepiCredentialSessions(slot);
+      invalidateFreepiCredentialPool();
+      // New ids mean the ring's copy is stale on purpose.
+      resetFreeLeases();
+      return res.status(200).json({ rotated: changed });
+    } catch {
+      return res.status(503).json({ error: "Could not rotate the session right now. Please retry shortly." });
+    }
+  });
+
   for (const kind of ["imp", "click"] as const) {
     app.get(`/api/cli/free/ads/${kind}`, async (req, res) => {
       const raw = typeof req.query.u === "string" ? Buffer.from(req.query.u, "base64url").toString("utf8") : "";
