@@ -156,6 +156,19 @@ export class FreeLeases {
   }
 }
 
+/**
+ * Hides the upstream model name inside a body we pass through.
+ *
+ * The proxy streams the upstream's own chunks, and those chunks carry
+ * `"model":"<upstream id>"`. A client reading them would learn the partner's
+ * name, which is the one thing this proxy exists to prevent. The field is
+ * rewritten to the neutral id the client asked for; everything else is passed
+ * through untouched, so token counts and finish reasons stay honest.
+ */
+export function sanitizeModelName(text: string, neutralId: string): string {
+  return text.replace(/"model"\s*:\s*"[^"]*"/g, `"model":"${neutralId}"`);
+}
+
 /** True when the path the browser was handed belongs to an upstream we trust. */
 export function isUpstreamTrackingUrl(raw: unknown): raw is string {
   if (typeof raw !== "string" || !raw.trim()) return false;

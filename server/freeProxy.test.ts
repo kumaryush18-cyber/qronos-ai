@@ -6,6 +6,7 @@ import {
   isUpstreamTrackingUrl,
   mapUpstreamError,
   proxiedTrackingUrl,
+  sanitizeModelName,
   proxyEnabled,
   publicModelList,
   resolveFreeModel,
@@ -111,6 +112,22 @@ describe("the lease ring", () => {
     expect(ring.acquire("dev-a")!.slot).toBe(1);
     now = 61_000;
     expect(ring.acquire("dev-a")!.slot).toBe(0);
+  });
+});
+
+describe("the upstream's own name", () => {
+  it("is rewritten wherever it appears in a body we pass through", () => {
+    const chunk = 'data: {"id":"x","model":"particle-ai/particle-1","choices":[]}\n\n';
+    const clean = sanitizeModelName(chunk, "standard-1");
+    expect(clean).toContain('"model":"standard-1"');
+    expect(clean).not.toMatch(/particle|deepseek|glm/i);
+    // Everything else stays as it was.
+    expect(clean).toContain('"id":"x"');
+    expect(clean).toContain("choices");
+  });
+
+  it("is harmless when the body has no model field", () => {
+    expect(sanitizeModelName('data: {"choices":[]}', "standard-1")).toBe('data: {"choices":[]}');
   });
 });
 

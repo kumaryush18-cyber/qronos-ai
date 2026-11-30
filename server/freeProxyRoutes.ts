@@ -17,6 +17,7 @@ import {
   proxyEnabled,
   publicModelList,
   resolveFreeModel,
+  sanitizeModelName,
 } from "./freeProxy";
 import { getFreepiCredentialPool } from "./freepiCredentials";
 import { recordImpression } from "./adImpressions";
@@ -171,11 +172,18 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
       const reader = upstream.body.getReader();
       // A client that hangs up must stop the upstream request too.
       res.on("close", () => void reader.cancel().catch(() => {}));
+      // Chunks arrive split anywhere, so a decoder stream keeps a multi-byte
+      // character (and a split `"model":"..."` field) intact across boundaries.
+      const decoder = new TextDecoder();
+      const encoder = new TextEncoder();
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        res.write(Buffer.from(value));
+        const text = sanitizeModelName(decoder.decode(value, { stream: true }), model.id);
+        res.write(Buffer.from(encoder.encode(text)));
       }
+      const tail = decoder.decode();
+      if (tail) res.write(Buffer.from(encoder.encode(sanitizeModelName(tail, model.id))));
       res.end();
       return;
     } catch (error) {
@@ -220,11 +228,13 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
         return res.status(mapped.status).json({ code: mapped.code, message: mapped.message });
       }
       const body = (await upstream.json().catch(() => ({}))) as Record<string, unknown>;
+      // The creative may name the upstream model, so the same rewrite applies here.
+      const sanitized = JSON.parse(sanitizeModelName(JSON.stringify(body), slot)) as Record<string, unknown>;
       // Rewrite the tracking URLs so the client only ever calls our domain.
-      const imp = proxiedTrackingUrl("imp", typeof body.imp_url === "string" ? body.imp_url : undefined);
-      const click = proxiedTrackingUrl("click", typeof body.click_url === "string" ? body.click_url : undefined);
+      const imp = proxiedTrackingUrl("imp", typeof sanitized.imp_url === "string" ? sanitized.imp_url : undefined);
+      const click = proxiedTrackingUrl("click", typeof sanitized.click_url === "string" ? sanitized.click_url : undefined);
       return res.status(200).json({
-        ...body,
+        ...sanitized,
         ...(imp ? { imp_url: imp } : {}),
         ...(click ? { click_url: click } : {}),
         placement: slot,
