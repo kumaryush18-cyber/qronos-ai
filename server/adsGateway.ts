@@ -8,12 +8,14 @@ import {
   AD_MESSAGES_HEADER,
   AD_USER_HASH_HEADER,
   clientIpFrom,
+  consentFrom,
   decodeMessagesHeader,
   emailHashOf,
   placementConfig,
   placementIdFrom,
   sanitizeMessages,
   sessionIdFrom,
+  userIdFrom,
 } from "./adRequest";
 
 /**
@@ -48,10 +50,16 @@ export function registerAdsGateway(app: Express) {
 
       // The CLI sends its real turns in one base64url header; a bare `prompt` is
       // only kept for an old client that has nothing better to offer.
-      const conversation = decodeMessagesHeader(req.headers[AD_MESSAGES_HEADER]);
+      const bodyMessages = (req.body as { messages?: unknown } | undefined)?.messages;
+      const conversation =
+        Array.isArray(bodyMessages) && bodyMessages.length > 0
+          ? sanitizeMessages(bodyMessages)
+          : decodeMessagesHeader(req.headers[AD_MESSAGES_HEADER]);
       const prompt = (req.query.prompt as string) || (req.headers["x-user-prompt"] as string) || "Coding and AI tools";
       const messages = conversation.length > 0 ? conversation : sanitizeMessages([{ role: "user", content: prompt }]);
       const emailHash = emailHashOf(req.headers[AD_USER_HASH_HEADER]);
+      const userId = userIdFrom(req.headers["x-ad-user-id"]);
+      const consent = consentFrom(req.headers["x-ad-consent"]);
       const surface = (req.query.surface as string) === "web" ? "web" : "cli";
 
       // 1. Try Thrad programmatic ad if API key is configured
@@ -105,6 +113,8 @@ export function registerAdsGateway(app: Express) {
         surface,
         headers: req.headers as Record<string, unknown>,
         emailHash,
+        userId,
+        consent,
       });
       const ad = gravityResult.ad;
 
@@ -191,6 +201,10 @@ export function registerAdsGateway(app: Express) {
 
   app.get("/ads/next", handleAdNext);
   app.get("/api/ads/next", handleAdNext);
+  // The same slot over POST, so a client can send the whole conversation in the
+  // body instead of squeezing it into a header. Gravity asks for the full history.
+  app.post("/ads/next", handleAdNext);
+  app.post("/api/ads/next", handleAdNext);
   app.post("/ads/impression", handleImpression);
   app.post("/api/ads/impression", handleImpression);
 
@@ -210,6 +224,8 @@ export function registerAdsGateway(app: Express) {
           surface: bodySurface === "cli" ? "cli" : "web",
           headers: req.headers as Record<string, unknown>,
           emailHash: emailHashOf(req.headers[AD_USER_HASH_HEADER]),
+          userId: userIdFrom(req.headers["x-ad-user-id"]),
+          consent: consentFrom(req.headers["x-ad-consent"]),
           // A placement id from the body is honoured only when it is a real slug;
           // the old placeholder "main" is what every page used to send, and the
           // network quietly refused it.

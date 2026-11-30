@@ -56,6 +56,10 @@ export interface GravityAdOptions {
   headers?: Record<string, unknown>;
   /** A pre-hashed email (64 hex). The raw address never reaches this file. */
   emailHash?: string;
+  /** Our stable id for the signed-in user, or a stable anonymous id when signed out. */
+  userId?: string;
+  /** Privacy signals the client collected (TCF / GPP / US-Privacy / GPC). */
+  consent?: Record<string, unknown>;
   /** Overrides the env placement id, when a caller already resolved it. */
   placementId?: string;
   /**
@@ -122,7 +126,9 @@ export async function fetchGravityAdResult(
     const gravityContext = incomingGravityContext || {
       sessionId: options.sessionId || `gr_sess_${Date.now()}`,
       user: {
-        userId: `qronos_user_${(clientIp || "anon").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32)}`,
+        // A real id per user, never one shared constant: Gravity uses it for
+        // frequency caps and attribution, and a shared value poisons both.
+        userId: options.userId || `qronos_user_${(clientIp || "anon").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32)}`,
       },
       device,
       ...(country ? { country } : {}),
@@ -147,6 +153,8 @@ export async function fetchGravityAdResult(
       },
       body: {
         gravity_context: gravityContext,
+        // Privacy signals are required per the docs; without them bidders drop out.
+        ...(options.consent ? { consent: options.consent } : {}),
       },
     };
 

@@ -14,6 +14,7 @@ import { apiKeys, users } from "../drizzle/schema";
 import { and, eq } from "drizzle-orm";
 import { QRONOS_MODEL_CATALOGUE } from "./modelCatalogue";
 import { resolveCliVersionInfo } from "./cliVersionGate";
+import { proxyEnabled } from "./freeProxy";
 
 interface DeviceSession {
   sessionId: string;
@@ -313,6 +314,9 @@ export function registerGitHubDeviceAuth(app: Express) {
       // never talk to this gateway. See server/cliVersionGate.ts.
       min: versionInfo.min,
       latest: versionInfo.latest,
+      // One switch for the free-model proxy: the CLI reads it and asks our gateway
+      // instead of the upstream. Flipping it back is the rollback.
+      freeProxy: proxyEnabled(),
       model: "claude-sonnet-5.5",
       notice: "⚡ Welcome to Qronos CLI — autonomous AI coding agent. 10M tokens active.",
       models,

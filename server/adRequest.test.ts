@@ -130,9 +130,30 @@ describe("the device block", () => {
       "203.0.113.4",
     );
     expect(device.ua).toBe("qronos-cli/1.0.30 (darwin; arm64)");
-    expect(device.os).toBe("darwin");
+    // Gravity's list says macos, not darwin; a value it does not know is ignored.
+    expect(device.os).toBe("macos");
     expect(device.arch).toBe("arm64");
     expect(device.ip).toBe("203.0.113.4");
+  });
+
+  it("reads a phone as a real phone, not as a desktop", () => {
+    const device = realDevice(
+      { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148" },
+      "203.0.113.7",
+    );
+    expect(device.device_type).toBe("mobile");
+    expect(device.os).toBe("ios");
+  });
+
+  it("reads a Windows browser correctly", () => {
+    const device = realDevice({ "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0" }, undefined);
+    expect(device.device_type).toBe("desktop");
+    expect(device.os).toBe("windows");
+  });
+
+  it("reads a tablet as a tablet", () => {
+    const device = realDevice({ "user-agent": "Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) Mobile/15E148" }, undefined);
+    expect(device.device_type).toBe("tablet");
   });
 
   it("falls back to the real browser user agent", () => {

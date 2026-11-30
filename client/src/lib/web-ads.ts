@@ -41,6 +41,84 @@ export interface WebAd {
 }
 
 const SESSION_KEY = "qronos-ad-session";
+const ANON_KEY = "qronos-ad-anon";
+
+/**
+ * A stable id for this browser, used when nobody is signed in.
+ *
+ * Gravity: `user.id` must be "a stable anonymous install or device ID, not a
+ * shared constant". So it is one random id per browser, kept in localStorage,
+ * never derived from the IP and never a fixed string.
+ */
+export function anonymousUserId(): string {
+  try {
+    const existing = window.localStorage.getItem(ANON_KEY);
+    if (existing && /^[A-Za-z0-9_-]{8,64}$/.test(existing)) return existing;
+    const random = globalThis.crypto?.randomUUID?.() ?? String(Math.random());
+    const fresh = `anon-${random.replace(/[^A-Za-z0-9]/g, "").slice(0, 20)}`;
+    window.localStorage.setItem(ANON_KEY, fresh);
+    return fresh;
+  } catch {
+    return `anon-${Date.now().toString(36)}`;
+  }
+}
+
+/** The signed-in user id from `/me`, when there is one. */
+export async function adUserId(): Promise<string> {
+  try {
+    const res = await fetch("/me", { headers: { Accept: "application/json" } });
+    if (res.ok) {
+      const body = (await res.json()) as { user_id?: unknown };
+      const value = typeof body.user_id === "string" ? body.user_id.trim() : "";
+      if (/^[A-Za-z0-9_-]{1,64}$/.test(value)) return `u${value}`;
+    }
+  } catch {
+    // Fall through to the anonymous id.
+  }
+  return anonymousUserId();
+}
+
+/**
+ * Privacy signals, collected the way the docs describe: GPC from the browser and
+ * US-Privacy (CCPA) from the page's CMP when one exists. What is not available is
+ * left out, never guessed.
+ */
+export function adConsent(): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  try {
+    const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+    if (typeof nav.globalPrivacyControl === "boolean") out.gpc = nav.globalPrivacyControl;
+  } catch {
+    // no navigator
+  }
+  try {
+    const w = window as typeof window & {
+      __uspapi?: (command: string, version: number, cb: (value: unknown, ok: boolean) => void) => void;
+    };
+    if (typeof w.__uspapi === "function") {
+      const usp = w.__uspapi.bind(window);
+      // Read-only call; a CMP that answers asynchronously simply arrives late and
+      // the next request carries it.
+      usp("getUSPData", 1, (value) => {
+        const data = value as { uspString?: string } | undefined;
+        if (data?.uspString) out.usPrivacy = data.uspString;
+      });
+    }
+  } catch {
+    // A broken CMP must not break the ad.
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Base64url of the consent object, for the header. */
+function encodeConsent(consent: Record<string, unknown> | undefined): string | undefined {
+  if (!consent) return undefined;
+  try {
+    return btoa(JSON.stringify(consent)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * One id per browser tab session, kept in `sessionStorage`.
@@ -152,13 +230,17 @@ export interface WebAdRequest {
 /** Asks for one ad and fires its impression when it is returned. */
 export async function requestWebAd({ slot, messages = [] }: WebAdRequest): Promise<WebAd | undefined> {
   const target = WEB_PLACEMENTS[slot];
-  const hash = await adEmailHash();
+  const [hash, userId] = await Promise.all([adEmailHash(), adUserId()]);
+  const encodedConsent = encodeConsent(adConsent());
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "x-session-id": adSessionId(),
-    "x-client-os": "web",
+    // No "web" marker: the server derives device_type and os from the real user
+    // agent, so a phone stops being reported as a desktop.
+    "x-ad-user-id": userId,
   };
   if (hash) headers["x-ad-user-hash"] = hash;
+  if (encodedConsent) headers["x-ad-consent"] = encodedConsent;
 
   try {
     const res = await fetch("/api/ads/gravity", {

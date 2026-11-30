@@ -9,14 +9,17 @@
 
 import { createHash } from "node:crypto";
 
-/** How many messages we keep before handing them to the SDK. */
-export const AD_MAX_MESSAGES = 8;
 /**
- * A safety cap per message, not a targeting decision. The Gravity SDK itself
- * sends only the last two turns (`toGravityMessages`), so we hold the real
- * text and cut only what is absurdly large (a pasted file, a stack trace).
+ * How many messages we keep. Gravity asks for the whole conversation ("send every
+ * user request"), so this is a guard against abuse, not a budget. The SDK itself
+ * forwards the last two turns, which is why a smaller number used to be enough.
  */
-export const AD_MESSAGE_MAX_CHARS = 4_000;
+export const AD_MAX_MESSAGES = 400;
+/**
+ * A guard against an absurd paste (a whole repository in one message), not a
+ * budget. 200 000 characters is far past any real turn.
+ */
+export const AD_MESSAGE_MAX_CHARS = 200_000;
 /** The header that carries the conversation from the CLI, base64url JSON. */
 export const AD_MESSAGES_HEADER = "x-ad-messages";
 /** The header that carries a pre-hashed email. Never the email itself. */
@@ -187,30 +190,100 @@ export function countryFrom(headers: Record<string, unknown> | undefined): strin
   return /^[A-Z]{2}$/.test(code) ? code : undefined;
 }
 
+/** The OS names Gravity accepts. Anything else is ignored and warned about. */
+export const DEVICE_OS_VALUES = ["ios", "android", "macos", "windows", "linux", "chromeos", "other"] as const;
+export type DeviceOs = (typeof DEVICE_OS_VALUES)[number];
+
 /**
- * The device block Gravity reads. `os`, `arch` and the version come from the
- * client's own headers, and the user agent is the real one — a fixed string
- * makes every request look like the same machine.
+ * The real device class and OS, read from the user agent.
+ *
+ * Gravity's docs are blunt about this: `device_type` and `os` must describe the
+ * end user, and a hardcoded "desktop" is a lie on every phone. Guessing from the
+ * UA ends on 1 December 2026, so the value has to be declared — but it must be
+ * the declared truth, not a constant.
+ */
+export function deviceFacts(userAgent: string | undefined, declaredOs?: string): { deviceType: string; os: DeviceOs } {
+  const ua = (userAgent ?? "").toLowerCase();
+  const declaredRaw = (declaredOs ?? "").trim().toLowerCase();
+  // A node app reports `process.platform`, which says darwin/win32; Gravity's list
+  // says macos/windows. Translate instead of sending a word it ignores.
+  const declared =
+    declaredRaw === "darwin" ? "macos" : declaredRaw === "win32" ? "windows" : declaredRaw;
+  const os = (DEVICE_OS_VALUES as readonly string[]).includes(declared)
+    ? (declared as DeviceOs)
+    : /android/.test(ua)
+      ? "android"
+      : /iphone|ipad|ipod/.test(ua)
+        ? "ios"
+        : /mac os x|macintosh/.test(ua)
+          ? "macos"
+          : /windows/.test(ua)
+            ? "windows"
+            : /cros/.test(ua)
+              ? "chromeos"
+              : /linux|x11/.test(ua)
+                ? "linux"
+                : "other";
+  const deviceType = /ipad|tablet/.test(ua) ? "tablet" : /mobi|iphone|android.*mobile/.test(ua) ? "mobile" : "desktop";
+  return { deviceType, os };
+}
+
+/**
+ * The device block Gravity reads. `os` and `device_type` are derived from the
+ * real user agent unless the client declared them; the user agent itself is
+ * always the client's own.
  */
 export function realDevice(
   headers: Record<string, unknown> | undefined,
   ip: string | undefined,
-): { ua: string; ip?: string; device_type: string; os?: string; arch?: string } {
-  const os = header(headers, "x-client-os");
+): { ua: string; ip?: string; device_type: string; os: string; arch?: string } {
+  const osHeader = header(headers, "x-client-os");
   const arch = header(headers, "x-client-arch");
   const version = header(headers, "x-client-version");
   const rawUa = header(headers, "user-agent");
-  const built = version && os ? `qronos-cli/${version} (${os}${arch ? `; ${arch}` : ""})` : undefined;
+  // A terminal client reports its own version and platform; a browser reports a UA.
+  const built = version && osHeader && osHeader !== "web" ? `qronos-cli/${version} (${osHeader}${arch ? `; ${arch}` : ""})` : undefined;
   const ua = (built || rawUa || "qronos-cli").slice(0, 200);
-  const device: { ua: string; ip?: string; device_type: string; os?: string; arch?: string } = {
+  const facts = deviceFacts(ua, osHeader === "web" ? undefined : osHeader);
+  const device: { ua: string; ip?: string; device_type: string; os: string; arch?: string } = {
     ua,
-    device_type: "desktop",
+    device_type: facts.deviceType,
+    os: facts.os,
   };
   if (ip) device.ip = ip;
-  if (os) device.os = os;
   if (arch) device.arch = arch;
   return device;
 }
+
+/** A stable user id: the account id when signed in, never a shared constant. */
+export function userIdFrom(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return /^[A-Za-z0-9_-]{4,64}$/.test(trimmed) ? trimmed : undefined;
+}
+
+/**
+ * Privacy signals, forwarded exactly as the client sent them (base64url JSON).
+ * Gravity requires TCF for the EU/EEA/UK and GPP/US-Privacy plus GPC for the US;
+ * a request without them loses bidders, so this travels with every ad call.
+ */
+export function consentFrom(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  try {
+    const parsed = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const out: Record<string, unknown> = {};
+    if (typeof parsed.gdprApplies === "boolean") out.gdprApplies = parsed.gdprApplies;
+    for (const key of ["tcfString", "gpp", "gppSid", "usPrivacy"] as const) {
+      if (typeof parsed[key] === "string" && (parsed[key] as string).length < 4096) out[key] = parsed[key];
+    }
+    if (typeof parsed.gpc === "boolean") out.gpc = parsed.gpc;
+    return Object.keys(out).length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 
 export function clientIpFrom(headers: Record<string, unknown> | undefined, socketIp?: string): string | undefined {
   const forwarded = header(headers, "x-forwarded-for");
