@@ -3373,6 +3373,9 @@ export async function loadFreepiCredentialSlotCiphertexts() {
     ciphertext: freepiCredentialSlots.ciphertext,
     iv: freepiCredentialSlots.iv,
     authTag: freepiCredentialSlots.authTag,
+    // The stable session id for this token. Without it in the select the pool fell
+    // back to a slot-derived value and Gravity kept seeing a new session.
+    sessionId: freepiCredentialSlots.sessionId,
   }).from(freepiCredentialSlots).orderBy(freepiCredentialSlots.slot);
 }
 
