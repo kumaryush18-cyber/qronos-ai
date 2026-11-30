@@ -7,6 +7,8 @@ import {
   encodeMessagesHeader,
   hashEmail,
   placementConfig,
+  placementIdFrom,
+  sessionIdFrom,
   realDevice,
   countryFrom,
   sanitizeMessages,
@@ -146,5 +148,43 @@ describe("the device block", () => {
     expect(countryFrom({ "cf-ipcountry": "in" })).toBe("IN");
     expect(countryFrom({})).toBeUndefined();
     expect(countryFrom({ "cf-ipcountry": "not-a-country" })).toBeUndefined();
+  });
+});
+
+describe("the placement id a caller may ask for", () => {
+  it("refuses the old placeholder, which is what every page used to send", () => {
+    expect(placementIdFrom("main")).toBeUndefined();
+    expect(placementIdFrom("MAIN")).toBeUndefined();
+    expect(placementIdFrom(" main ")).toBeUndefined();
+  });
+
+  it("accepts the four slugs that exist in the dashboard", () => {
+    for (const id of [
+      "Qronos-CLI-Banner",
+      "Qronos-CLI-Inline-card",
+      "Qronos-AI-Below-response",
+      "Qronos-AI-Inline-response",
+    ]) {
+      expect(placementIdFrom(id)).toBe(id);
+    }
+  });
+
+  it("refuses junk instead of forwarding it", () => {
+    expect(placementIdFrom("")).toBeUndefined();
+    expect(placementIdFrom("has space")).toBeUndefined();
+    expect(placementIdFrom("<script>")).toBeUndefined();
+    expect(placementIdFrom(42)).toBeUndefined();
+  });
+});
+
+describe("the session id we reuse", () => {
+  it("keeps one value for the whole conversation", () => {
+    expect(sessionIdFrom("web-8f2a91c3")).toBe("web-8f2a91c3");
+  });
+
+  it("refuses a value that would break a header", () => {
+    expect(sessionIdFrom("bad id with spaces")).toBeUndefined();
+    expect(sessionIdFrom("x")).toBeUndefined();
+    expect(sessionIdFrom(undefined)).toBeUndefined();
   });
 });

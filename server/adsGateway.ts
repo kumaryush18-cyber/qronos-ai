@@ -11,7 +11,9 @@ import {
   decodeMessagesHeader,
   emailHashOf,
   placementConfig,
+  placementIdFrom,
   sanitizeMessages,
+  sessionIdFrom,
 } from "./adRequest";
 
 /**
@@ -197,6 +199,7 @@ export function registerAdsGateway(app: Express) {
     try {
       const clientIp = clientIpFrom(req.headers as Record<string, unknown>, req.socket.remoteAddress);
       const { messages: bodyMessages = [], placement = "below_response", placement_id, surface: bodySurface } = req.body || {};
+      const rawSession = req.headers["x-session-id"];
 
       const gravityResult = await fetchGravityAdResult(
         sanitizeMessages(bodyMessages),
@@ -207,7 +210,11 @@ export function registerAdsGateway(app: Express) {
           surface: bodySurface === "cli" ? "cli" : "web",
           headers: req.headers as Record<string, unknown>,
           emailHash: emailHashOf(req.headers[AD_USER_HASH_HEADER]),
-          placementId: typeof placement_id === "string" && placement_id.trim() ? placement_id.trim() : undefined,
+          // A placement id from the body is honoured only when it is a real slug;
+          // the old placeholder "main" is what every page used to send, and the
+          // network quietly refused it.
+          placementId: placementIdFrom(placement_id),
+          sessionId: sessionIdFrom(rawSession),
         },
       );
       const ad = gravityResult.ad;

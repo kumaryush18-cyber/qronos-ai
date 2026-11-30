@@ -149,17 +149,19 @@ describe("registerFreepiCliTokenRoutes", () => {
 });
 
 describe("publicTokenPayload", () => {
-  it("carries a slot id, a label and the token, and nothing else", () => {
+  it("carries a slot id, a label, the token and the session id, and nothing else", () => {
     const payload = publicTokenPayload([
-      { token: "a-token", slot: 3, label: null },
-      { token: "b-token", slot: 5, label: "spare" },
+      { token: "a-token", slot: 3, label: null, sessionId: "qronos-slot-3" },
+      { token: "b-token", slot: 5, label: "spare", sessionId: "qronos-slot-5" },
     ]);
     expect(payload.count).toBe(2);
     expect(payload.tokens).toEqual([
-      { id: "3", label: null, token: "a-token" },
-      { id: "5", label: "spare", token: "b-token" },
+      { id: "3", label: null, token: "a-token", session_id: "qronos-slot-3" },
+      { id: "5", label: "spare", token: "b-token", session_id: "qronos-slot-5" },
     ]);
-    expect(Object.keys(payload.tokens[0]!)).toEqual(["id", "label", "token"]);
+    // A whitelist: the session id is a label the network binds to the account, so
+    // it travels; nothing else about the row ever does.
+    expect(Object.keys(payload.tokens[0]!)).toEqual(["id", "label", "token", "session_id"]);
   });
 
   it("never includes a fingerprint, a ciphertext or an iv", () => {

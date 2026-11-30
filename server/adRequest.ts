@@ -88,6 +88,29 @@ export function placementConfig(
   return config;
 }
 
+/**
+ * A placement id we are willing to ask for: a real slug, never the old `main`
+ * placeholder. Gravity said plainly: "almost all your live traffic still sends
+ * placement_id main" — a placeholder is not a placement, so nothing can fill.
+ */
+export function placementIdFrom(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/.test(trimmed)) return undefined;
+  if (trimmed.toLowerCase() === "main") return undefined;
+  return trimmed;
+}
+
+/**
+ * A session id we are willing to reuse: one per conversation, plain characters.
+ * An unusable value is dropped rather than half-sent.
+ */
+export function sessionIdFrom(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return /^[A-Za-z0-9_-]{4,64}$/.test(trimmed) ? trimmed : undefined;
+}
+
 const ANSI = /[\u001B\u009B][[\]()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g;
 
 function cleanText(value: unknown): string {

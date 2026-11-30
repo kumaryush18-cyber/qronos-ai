@@ -5,6 +5,7 @@ import { StarBackgroundSvg } from "@/components/StarButton";
 import { Loader2, ArrowRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GravityAd, type AdResponse } from "@gravity-ai/react";
+import { requestWebAd } from "@/lib/web-ads";
 
 function OnboardingGitHubLogo() {
   const logoRef = useRef<HTMLDivElement>(null);
@@ -168,22 +169,12 @@ export function SignInCard({
     return () => ro.disconnect();
   }, []);
 
-  // Fetch Gravity ad for signup card
+  // One shared call: registered placement slug, tab session id, hashed email and
+  // the impression pixel. A sign-in page has no conversation, so it sends none.
   useEffect(() => {
-    fetch("/api/ads/gravity", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "Developer APIs, cloud databases, and AI coding tools" }],
-        placement: "below_response",
-        placement_id: "main",
-      }),
-    })
-      .then((res) => (res.status === 200 ? res.json() : null))
-      .then((data) => {
-        if (data?.ads?.[0]) setGravityAd(data.ads[0]);
-      })
-      .catch(() => {});
+    void requestWebAd({ slot: "below" }).then((found) => {
+      if (found) setGravityAd(found as never);
+    });
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {

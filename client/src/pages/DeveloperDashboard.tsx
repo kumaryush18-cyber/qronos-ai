@@ -77,6 +77,7 @@ import { clearOneTimeApiKey, getOneTimeApiKey, rememberOneTimeApiKey } from "../
 import { buildReferralInviteUrl } from "../../../shared/referrals";
 import { EventsWorkspace } from "@/components/events/EventsWorkspace";
 import { GravityAd, type AdResponse } from "@gravity-ai/react";
+import { requestWebAd } from "@/lib/web-ads";
 
 export const DASHBOARD_VIDEO_URL = "https://github.com/kumaryush18-cyber/qronos-media/releases/download/v1.0-media/dashboard_video.mp4";
 
@@ -1583,20 +1584,12 @@ function DashboardGravityAdCard() {
   const [ad, setAd] = useState<AdResponse | null>(null);
 
   useEffect(() => {
-    fetch("/api/ads/gravity", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "Developer cloud infrastructure, APIs, and AI agent tools" }],
-        placement: "below_response",
-        placement_id: "main",
-      }),
-    })
-      .then((res) => (res.status === 200 ? res.json() : null))
-      .then((data) => {
-        if (data?.ads?.[0]) setAd(data.ads[0]);
-      })
-      .catch(() => {});
+    // One call through the shared helper: the registered placement slug, the tab's
+    // session id, the hashed email and the impression pixel. This page has no
+    // conversation, so it sends none rather than a fixed topic line.
+    void requestWebAd({ slot: "below" }).then((found) => {
+      if (found) setAd(found as unknown as AdResponse);
+    });
   }, []);
 
   if (!ad) return null;

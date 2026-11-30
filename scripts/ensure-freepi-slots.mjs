@@ -49,6 +49,7 @@ const SLOTS = `CREATE TABLE IF NOT EXISTS \`freepi_credential_slots\` (
   \`iv\` varchar(32) NOT NULL,
   \`authTag\` varchar(32) NOT NULL,
   \`keyFingerprint\` varchar(16) NOT NULL,
+  \`sessionId\` varchar(64) DEFAULT NULL,
   \`lastValidatedAt\` timestamp NOT NULL,
   \`updatedByUserId\` int DEFAULT NULL,
   \`createdAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -76,6 +77,24 @@ try {
   } else {
     done.push("freepi_credential_slots already there");
   }
+
+  // The session id column: added once, then backfilled. UUID() is the database's
+  // own generator, so every saved token gets one real, stable id and nothing ever
+  // has to read a token in clear text to get it.
+  const [columns] = await conn.query(
+    `SELECT COUNT(*) AS n FROM information_schema.columns
+      WHERE table_schema = DATABASE() AND table_name = 'freepi_credential_slots' AND column_name = 'sessionId'`,
+  );
+  if (Number(columns[0]?.n ?? 0) === 0) {
+    await conn.query("ALTER TABLE `freepi_credential_slots` ADD COLUMN `sessionId` varchar(64) DEFAULT NULL");
+    done.push("sessionId column added");
+  } else {
+    done.push("sessionId column already there");
+  }
+  const [filled] = await conn.query(
+    "UPDATE `freepi_credential_slots` SET `sessionId` = UUID() WHERE `sessionId` IS NULL OR `sessionId` = ''",
+  );
+  done.push(`session ids assigned: ${Number(filled?.affectedRows ?? 0)}`);
   const [rows] = await conn.query("SELECT COUNT(*) AS n FROM `freepi_credential_slots`");
   done.push(`freepi_credential_slots rows: ${Number(rows[0]?.n ?? 0)}`);
 } finally {

@@ -1,4 +1,5 @@
 // AI Thinking Orb and Morphing Input Component
+import { requestWebAd } from "@/lib/web-ads";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Streamdown, Block } from "streamdown";
 import { motion } from "framer-motion";
@@ -695,23 +696,22 @@ export function AIThinkingOrbInput({
 
       // Fetch contextual Gravity ad
       try {
-        fetch("/api/ads/gravity", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: [
-              { role: "user", content: query },
-              { role: "assistant", content: accumulatedText.slice(0, 500) },
-            ],
-            placement: "inline_response",
-            placement_id: "main",
-          }),
-        })
-          .then((res) => (res.status === 200 ? res.json() : null))
-          .then((data) => {
-            if (data?.ads?.[0]) setGravityAd(data.ads[0]);
-          })
-          .catch(() => {});
+        // The real exchange, not a topic line, through the shared helper: the
+        // registered inline placement, one session id for the visit, the hashed
+        // email, and the impression fired when the ad is actually returned.
+        void requestWebAd({
+          slot: "inline",
+          messages: [
+            { role: "user", content: query },
+            // The old cut was 500 characters; the server takes 4 000, and a real
+            // answer is what the network prices.
+            { role: "assistant", content: accumulatedText.slice(0, 4000) },
+          ],
+        }).then((found) => {
+          if (found) {
+            setGravityAd(found as never);
+          }
+        });
       } catch {}
     }
   };

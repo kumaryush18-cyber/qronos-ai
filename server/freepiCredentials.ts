@@ -24,7 +24,17 @@ export const FREEPI_VALIDATION_URL = "https://api.freepi.ai/ads/next?slot=banner
 /** Long enough that two CLI starts do not mean two database reads. */
 const POOL_CACHE_MS = 60_000;
 
-export type FreepiCredentialSelection = { token: string; slot: number; label: string | null };
+export type FreepiCredentialSelection = {
+  token: string;
+  slot: number;
+  label: string | null;
+  /**
+   * The one session id this token is announced with upstream. Stable per token,
+   * owned by the server, so every machine that leases the same token uses the
+   * same id — a fresh id per launch is what the network refused.
+   */
+  sessionId: string;
+};
 
 let cachedPool: { expiresAt: number; entries: FreepiCredentialSelection[] } | null = null;
 
@@ -106,6 +116,9 @@ export async function getFreepiCredentialPool(
         token: decryptFreepiCredential(row),
         slot: row.slot,
         label: (row as { label?: string | null }).label ?? null,
+        // A row written before the column existed has no id yet. Deriving it from
+        // the slot keeps it stable until the ensure script fills it in.
+        sessionId: (row as { sessionId?: string | null }).sessionId || `qronos-slot-${row.slot}`,
       });
     } catch {
       // Undecryptable row: skip it. The panel says "re-add this token".

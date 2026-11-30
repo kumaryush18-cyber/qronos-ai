@@ -547,6 +547,12 @@ export const freepiCredentialSlots = mysqlTable(
     iv: varchar("iv", { length: 32 }).notNull(),
     authTag: varchar("authTag", { length: 32 }).notNull(),
     keyFingerprint: varchar("keyFingerprint", { length: 16 }).notNull(),
+    /**
+     * The session id this token is announced with upstream. x-session-id is bound
+     * to an account, so it must be one stable value per token: a new random id
+     * per launch is what collided.
+     */
+    sessionId: varchar("sessionId", { length: 64 }),
     lastValidatedAt: timestamp("lastValidatedAt").notNull(),
     updatedByUserId: int("updatedByUserId").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("createdAt").defaultNow().notNull(),

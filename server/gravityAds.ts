@@ -58,6 +58,12 @@ export interface GravityAdOptions {
   emailHash?: string;
   /** Overrides the env placement id, when a caller already resolved it. */
   placementId?: string;
+  /**
+   * One id for the whole conversation. The network asks for this plainly: a new
+   * id per request looks like a new visitor every time, which costs attribution
+   * and price.
+   */
+  sessionId?: string;
 }
 
 export interface GravityAdResult {
@@ -114,7 +120,7 @@ export async function fetchGravityAdResult(
     const country = countryFrom(options.headers);
     const device = realDevice(options.headers, clientIp);
     const gravityContext = incomingGravityContext || {
-      sessionId: `gr_sess_${Date.now()}`,
+      sessionId: options.sessionId || `gr_sess_${Date.now()}`,
       user: {
         userId: `qronos_user_${(clientIp || "anon").replace(/[^a-zA-Z0-9]/g, "").slice(0, 32)}`,
       },

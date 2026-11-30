@@ -63,6 +63,9 @@ export function publicTokenPayload(entries: readonly FreepiCredentialSelection[]
       id: String(entry.slot),
       label: entry.label,
       token: entry.token,
+      // The session id the CLI must announce. Not a secret: it is a label the
+      // network binds to this account, and one value per token is the whole point.
+      session_id: entry.sessionId,
     })),
   };
 }

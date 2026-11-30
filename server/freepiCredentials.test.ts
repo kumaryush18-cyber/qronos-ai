@@ -87,15 +87,23 @@ describe("validateFreepiCredential", () => {
 });
 
 describe("getFreepiCredentialPool", () => {
-  it("decrypts the rows in slot order with their labels", async () => {
+  it("decrypts the rows in slot order with their labels and session ids", async () => {
     dbMocks.loadFreepiCredentialSlotCiphertexts.mockResolvedValue([
-      { slot: 0, label: "main", ...encryptFreepiCredential(TOKEN_ONE) },
-      { slot: 2, label: null, ...encryptFreepiCredential(TOKEN_TWO) },
+      { slot: 0, label: "main", sessionId: "sess-main", ...encryptFreepiCredential(TOKEN_ONE) },
+      { slot: 2, label: null, sessionId: "sess-spare", ...encryptFreepiCredential(TOKEN_TWO) },
     ]);
     await expect(getFreepiCredentialPool()).resolves.toEqual([
-      { token: TOKEN_ONE, slot: 0, label: "main" },
-      { token: TOKEN_TWO, slot: 2, label: null },
+      { token: TOKEN_ONE, slot: 0, label: "main", sessionId: "sess-main" },
+      { token: TOKEN_TWO, slot: 2, label: null, sessionId: "sess-spare" },
     ]);
+  });
+
+  it("gives a row without a session id one stable value, never a random one per read", async () => {
+    dbMocks.loadFreepiCredentialSlotCiphertexts.mockResolvedValue([
+      { slot: 4, label: null, ...encryptFreepiCredential(TOKEN_ONE) },
+    ]);
+    const first = await getFreepiCredentialPool();
+    expect(first[0]!.sessionId).toBe("qronos-slot-4");
   });
 
   it("caches the read, so two CLI starts in a minute mean one database read", async () => {
