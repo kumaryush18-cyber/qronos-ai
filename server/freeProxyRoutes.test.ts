@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 
 import { registerFreeProxyRoutes, resetFreeLeases } from "./freeProxyRoutes";
 import { resetImpressions } from "./adImpressions";
+import { UserLimits } from "./userLimits";
 
 /**
  * The routes must obey three rules:
@@ -64,13 +65,14 @@ function fakeRes() {
 
 const tokens = [{ slot: 0, token: "tok-0", sessionId: "sess-0" }];
 
-function build(options: { enabled?: boolean; authorized?: boolean; fetchImpl?: typeof fetch } = {}) {
+function build(options: { enabled?: boolean; authorized?: boolean; fetchImpl?: typeof fetch; limits?: UserLimits } = {}) {
   const handlers: Record<string, Handler> = {};
   registerFreeProxyRoutes(app(handlers) as never, {
     enabled: () => options.enabled ?? true,
     resolveUser: async () => (options.authorized === false ? null : { userId: 7 }),
     pool: async () => tokens,
     fetchImpl: options.fetchImpl,
+    ...(options.limits ? { limits: options.limits } : {}),
   });
   return handlers;
 }
@@ -169,6 +171,47 @@ describe("chat", () => {
       body: { model: "standard-1", messages: [{ role: "user", content: "again" }] },
     });
     expect(again.status).toBe(503);
+  });
+});
+
+describe("one user cannot take the pool", () => {
+  it("refuses a second request while the first is still running", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const fetchImpl = (async () => {
+      await gate;
+      return new Response("data: {}\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }) as unknown as typeof fetch;
+    const handlers = build({ fetchImpl, limits: new UserLimits({ concurrent: 1 }) });
+    const first = call(handlers, "/api/cli/free/chat", {
+      body: { model: "standard-1", messages: [{ role: "user", content: "one" }] },
+    });
+    // Let the first request reach the fetch and take its slot.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const second = await call(handlers, "/api/cli/free/chat", {
+      body: { model: "standard-1", messages: [{ role: "user", content: "two" }] },
+    });
+    expect(second.status).toBe(429);
+    expect((second.body as { code: string }).code).toBe("limit");
+    release();
+    await first;
+  });
+
+  it("a hundred retries in a row hit the window, not the partner", async () => {
+    const fetchImpl = (async () => new Response("data: {}\n\n", {
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+    })) as unknown as typeof fetch;
+    const handlers = build({ fetchImpl, limits: new UserLimits({ concurrent: 5, perWindow: 2, windowMs: 60_000 }) });
+    const statuses: number[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      const state = await call(handlers, "/api/cli/free/chat", {
+        body: { model: "standard-1", messages: [{ role: "user", content: `turn ${index}` }] },
+      });
+      statuses.push(state.status);
+    }
+    expect(statuses.slice(0, 2)).toEqual([200, 200]);
+    expect(statuses.slice(2)).toEqual([429, 429]);
   });
 });
 

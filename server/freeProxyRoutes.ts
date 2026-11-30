@@ -21,6 +21,7 @@ import {
 } from "./freeProxy";
 import { getFreepiCredentialPool } from "./freepiCredentials";
 import { recordImpression } from "./adImpressions";
+import { UserLimits } from "./userLimits";
 
 /** The upstream base. One const, in the server, never in a client. */
 const UPSTREAM_BASE = process.env.QRONOS_FREE_UPSTREAM || "https://api.freepi.ai";
@@ -39,6 +40,8 @@ export interface FreeProxyDeps {
   enabled?: () => boolean;
   /** Seam for tests: the authenticated user. */
   resolveUser?: (req: Request) => Promise<{ userId: number } | null>;
+  /** Seam for tests: the per-user ceilings. */
+  limits?: UserLimits;
 }
 
 async function defaultResolveUser(req: Request): Promise<{ userId: number } | null> {
@@ -95,20 +98,22 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
   const enabled = deps.enabled ?? (() => proxyEnabled());
   const resolveUser = deps.resolveUser ?? defaultResolveUser;
   const doFetch = deps.fetchImpl ?? fetch;
+  // One user cannot take the whole pool, and a retry loop cannot hammer it.
+  const limits = deps.limits ?? new UserLimits();
 
   /** Shared guard: off, unauthenticated, or no token all answer plainly. */
-  const guard = async (req: Request, res: Response): Promise<boolean> => {
+  const guard = async (req: Request, res: Response): Promise<{ userId: number } | null> => {
     res.setHeader("Cache-Control", "no-store");
     if (!enabled()) {
       res.status(404).json({ error: "Not available" });
-      return false;
+      return null;
     }
     const user = await resolveUser(req).catch(() => null);
     if (!user) {
       res.status(401).json({ error: "Unauthorized" });
-      return false;
+      return null;
     }
-    return true;
+    return user;
   };
 
   app.get("/api/cli/free/models", async (req, res) => {
@@ -120,7 +125,19 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
   // the same handler answers both: the plain one for our own code, this one for
   // the standard adapter, without the client needing a rewrite.
   const chatHandler = async (req: Request, res: Response) => {
-    if (!(await guard(req, res))) return;
+    const user = await guard(req, res);
+    if (!user) return;
+    // Per-user ceilings: a handful running at once, a handful started per minute.
+    const slot = limits.acquire(user.userId);
+    if (!slot.ok) return res.status(429).json({ code: "limit", message: slot.message });
+    try {
+      return await handleChat(req, res);
+    } finally {
+      slot.release();
+    }
+  };
+
+  const handleChat = async (req: Request, res: Response) => {
     const body = (req.body ?? {}) as { model?: unknown; messages?: unknown; stream?: unknown };
     const model = resolveFreeModel(body.model);
     if (!model) {
