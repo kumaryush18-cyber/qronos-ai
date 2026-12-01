@@ -150,6 +150,30 @@ describe("chat", () => {
     expect(JSON.stringify(state.body ?? "")).not.toContain("particle");
   });
 
+  it("forwards the client's tools, so a model calls a tool instead of describing one", async () => {
+    const seen: string[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      seen.push(String(init.body));
+      return new Response("data: {}\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }) as unknown as typeof fetch;
+    const handlers = build({ fetchImpl });
+    await call(handlers, "/api/cli/free/chat", {
+      body: {
+        model: "standard-2",
+        messages: [{ role: "user", content: "list files" }],
+        tools: [{ type: "function", function: { name: "bash", parameters: { type: "object" } } }],
+        tool_choice: "auto",
+        temperature: 0,
+      },
+    });
+    const sent = JSON.parse(seen[0]!) as Record<string, unknown>;
+    expect(JSON.stringify(sent.tools)).toContain("\"bash\"");
+    expect(sent.tool_choice).toBe("auto");
+    expect(sent.temperature).toBe(0);
+    // The model id is still ours to decide.
+    expect(sent.model).toBe("deepseek-v4-flash");
+  });
+
   it("turns an upstream 426 into one plain sentence about updating", async () => {
     const fetchImpl = (async () => new Response("upgrade_required", { status: 426 })) as unknown as typeof fetch;
     const handlers = build({ fetchImpl });

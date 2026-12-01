@@ -138,7 +138,7 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
   };
 
   const handleChat = async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { model?: unknown; messages?: unknown; stream?: unknown };
+    const body = (req.body ?? {}) as Record<string, unknown> & { model?: unknown; messages?: unknown; stream?: unknown };
     const model = resolveFreeModel(body.model);
     if (!model) {
       return res.status(400).json({ error: "Unknown model" });
@@ -147,7 +147,9 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
     if (messages.length === 0) {
       return res.status(400).json({ error: "A conversation is required" });
     }
-    if (JSON.stringify(messages).length > MAX_BODY_CHARS) {
+    // The whole body is checked, not just the messages: tool schemas are large, and
+    // a request we refuse should be refused for its real size.
+    if (JSON.stringify(body).length > MAX_BODY_CHARS) {
       return res.status(413).json({ error: "That conversation is too large" });
     }
 
@@ -165,7 +167,16 @@ export function registerFreeProxyRoutes(app: Express, deps: FreeProxyDeps = {}):
           os: String(req.headers["x-client-os"] ?? ""),
           arch: String(req.headers["x-client-arch"] ?? ""),
         }),
-        body: JSON.stringify({ model: model.upstream, messages, stream: body.stream !== false }),
+        // Everything the client sent goes through untouched — `tools` most of all.
+        // Dropping `tools` here made a model write its call as plain text instead of
+        // calling a tool, which looks like a broken client to the user. Only the
+        // model id and the message list are ours to decide.
+        body: JSON.stringify({
+          ...body,
+          model: model.upstream,
+          messages,
+          stream: body.stream !== false,
+        }),
         signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
       });
       status = upstream.status;
