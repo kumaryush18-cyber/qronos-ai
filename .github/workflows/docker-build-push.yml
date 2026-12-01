@@ -106,11 +106,6 @@ jobs:
               echo "removed the stale CUSTOM_DATABASE_URL line"
             fi
             upsert DATABASE_URL "$DATABASE_URL"
-            # The free-model proxy. `1` means the CLI asks this gateway for the free
-            # models and their ads, and this machine is the only one holding their
-            # keys. Rollback is this one line set to `0` plus a deploy: the CLI sees
-            # the flag in /client-version and takes the direct path again.
-            upsert QRONOS_FREE_PROXY "1"
             # Proof that the value landed, without ever printing the password:
             # only the host and the database name are shown.
             if grep -q '^CUSTOM_DATABASE_URL=' .env 2>/dev/null; then
@@ -127,13 +122,6 @@ jobs:
               echo "✅ client telemetry schema ready"
             else
               echo "::warning::client telemetry schema was not applied; the client tabs stay empty until it is"
-            fi
-            # Additive schema for the free-pi token pool in the admin panel.
-            # Same rule: skip what exists, never alter or drop anything.
-            if docker compose run --rm --no-deps app node scripts/ensure-freepi-slots.mjs; then
-              echo "✅ free-pi credential table ready"
-            else
-              echo "::warning::free-pi credential table was not applied; the free-pi admin tab stays empty until it is"
             fi
             docker compose up -d --remove-orphans
             docker image prune -f

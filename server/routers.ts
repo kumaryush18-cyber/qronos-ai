@@ -102,10 +102,6 @@ import {
   setMaintenanceCountdown,
   getOrCreateAdminSessionPrincipal,
   replaceOrcaRouterCredentialPool,
-  listFreepiCredentialSlotSummaries,
-  setFreepiCredentialSlot,
-  removeFreepiCredentialSlot,
-  setFreepiCredentialSlotEnabled,
   getClaudeFable5NvidiaProviderSettings,
   updateClaudeFable5NvidiaProviderSettings,
   getRecentClaudeFable5FailureLogs,
@@ -204,15 +200,6 @@ import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PR
 import { PUBLIC_PROVIDER_ERROR_MESSAGE, runPlaygroundCompletion, TokenForgePlaygroundError, tokenForgeRequestIpHash } from "./openaiGateway";
 import { verifyAdminPasscode } from "./adminPasscode";
 import { getOrcaRouterCredentialPoolStatus, getOrcaRouterSlotRequestCounts, invalidateOrcaRouterCredentialPool, ORCA_ROUTER_CREDENTIAL_POOL_SIZE, validateOrcaRouterCredential } from "./orcaRouterCredentials";
-import { FREEPI_CREDENTIAL_POOL_SIZE, invalidateFreepiCredentialPool, validateFreepiCredential } from "./freepiCredentials";
-import {
-  composeFreepiUsageReply,
-  getFreepiUsageSnapshot,
-  invalidateFreepiUsageCache,
-  refreshAllFreepiUsage,
-  refreshFreepiUsage,
-} from "./freepiUsage";
-import { FREEPI_ROUTING_PANEL_SIZE, recentRoutingEvents, routingEventCount } from "./freepiRouting";
 import { buildSpecialReferralCampaignUrl } from "../shared/referrals";
 import { listUserDodoPayments, listAllDodoPayments, syncDodoPaymentsFromApi } from "./dodoPaymentsGateway";
 import { getAllEffectiveModelPricing } from "./creditPricing";
@@ -296,12 +283,6 @@ const orcaRouterCredentialPoolInput = z.object({
   credentials: z.array(z.string().trim().min(20, "Enter a complete OrcaRouter credential").max(512)).length(ORCA_ROUTER_CREDENTIAL_POOL_SIZE, `Provide exactly ${ORCA_ROUTER_CREDENTIAL_POOL_SIZE} OrcaRouter credentials`),
 });
 /** One free-pi token into one slot. `replaced` only labels the audit row. */
-const freepiCredentialSlotInput = z.object({
-  slot: z.number().int().min(0).max(FREEPI_CREDENTIAL_POOL_SIZE - 1),
-  token: z.string().trim().min(1, "Paste the free-pi token").max(4096),
-  label: z.string().trim().max(64).optional(),
-  replaced: z.boolean().optional(),
-});
 const claudeFable5ProviderGroupInput = z.object({
   id: z.string().trim().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/i, "Use letters, numbers, hyphens, or underscores for the provider ID"),
   label: z.string().trim().min(1, "Enter a provider label").max(80),
@@ -2275,115 +2256,6 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         }
       }),
     announcement: adminProcedure.query(() => getAnnouncementText()),
-    freepiCredentials: adminProcedure.query(async () => ({
-      poolSize: FREEPI_CREDENTIAL_POOL_SIZE,
-      slots: await listFreepiCredentialSlotSummaries(),
-    })),
-    /**
-     * What is left in each shared key, cached for half an hour.
-     *
-     * The reply carries a slot number and a short fingerprint; never a key.
-     * A slot nobody could read is one row with `ok: false`, so one dead key
-     * never blanks the whole panel.
-     */
-    freepiUsage: adminProcedure.query(async () => composeFreepiUsageReply(await getFreepiUsageSnapshot())),
-    /** One slot, read now, ignoring the cache. Twenty-second floor per slot. */
-    refreshFreepiUsage: adminProcedure
-      .input(z.object({ slot: z.number().int().min(0).max(FREEPI_CREDENTIAL_POOL_SIZE - 1) }))
-      .mutation(async ({ input }) => {
-        const result = await refreshFreepiUsage(input.slot);
-        if (!result.ok && result.reason === "no-slot") {
-          throw new TRPCError({ code: "NOT_FOUND", message: "That slot holds no key." });
-        }
-        return result;
-      }),
-    /** Every slot, read now. One button, one round. */
-    refreshAllFreepiUsage: adminProcedure.mutation(async () =>
-      composeFreepiUsageReply(await refreshAllFreepiUsage()),
-    ),
-    /**
-     * Which key served which request, newest first.
-     *
-     * A live window in memory: it empties on the next deploy, and the panel says
-     * so. Nothing here is a ledger, and nothing here can be a key.
-     */
-    freepiRouting: adminProcedure.query(async () => ({
-      windowSize: FREEPI_ROUTING_PANEL_SIZE,
-      total: routingEventCount(),
-      events: recentRoutingEvents(),
-    })),
-    /**
-     * Saves one token into one slot, after free-pi itself confirmed it.
-     *
-     * This is the "add a token" and "replace an expired token" action in one:
-     * a slot that already holds a token is simply overwritten.
-     */
-    saveFreepiCredential: adminProcedure
-      .input(freepiCredentialSlotInput)
-      .mutation(async ({ ctx, input }) => {
-        try {
-          await validateFreepiCredential(input.token);
-        } catch (error) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "free-pi refused this token" });
-        }
-        const slots = await setFreepiCredentialSlot({
-          slot: input.slot,
-          token: input.token,
-          label: input.label ?? null,
-          updatedByUserId: ctx.user.id,
-        });
-        invalidateFreepiCredentialPool();
-        invalidateFreepiUsageCache(input.slot);
-        await writeAuditEvent({
-          actorUserId: ctx.user.id,
-          action: input.replaced === true ? "provider.freepi.token_replaced" : "provider.freepi.token_added",
-          entityType: "provider",
-          entityId: "free-pi",
-          metadata: { slot: input.slot, validation: "server_probe" },
-        });
-        return { slots };
-      }),
-    removeFreepiCredential: adminProcedure
-      .input(z.object({ slot: z.number().int().min(0).max(FREEPI_CREDENTIAL_POOL_SIZE - 1) }))
-      .mutation(async ({ ctx, input }) => {
-        const slots = await removeFreepiCredentialSlot(input.slot);
-        invalidateFreepiCredentialPool();
-        invalidateFreepiUsageCache(input.slot);
-        await writeAuditEvent({
-          actorUserId: ctx.user.id,
-          action: "provider.freepi.token_removed",
-          entityType: "provider",
-          entityId: "free-pi",
-          metadata: { slot: input.slot },
-        });
-        return { slots };
-      }),
-    /**
-     * The switch beside each shared key.
-     *
-     * Off keeps the key saved and visible, and stops it being handed to a request.
-     * That is the whole point: a key that misbehaves is parked in one click instead
-     * of being deleted and re-typed later.
-     */
-    setFreepiCredentialEnabled: adminProcedure
-      .input(
-        z.object({
-          slot: z.number().int().min(0).max(FREEPI_CREDENTIAL_POOL_SIZE - 1),
-          enabled: z.boolean(),
-        }),
-      )
-      .mutation(async ({ ctx, input }) => {
-        const changed = await setFreepiCredentialSlotEnabled(input.slot, input.enabled);
-        invalidateFreepiCredentialPool();
-        await writeAuditEvent({
-          actorUserId: ctx.user.id,
-          action: input.enabled ? "provider.freepi.token_enabled" : "provider.freepi.token_disabled",
-          entityType: "provider",
-          entityId: "free-pi",
-          metadata: { slot: input.slot },
-        });
-        return { slots: await listFreepiCredentialSlotSummaries(), changed };
-      }),
     setAnnouncement: adminProcedure.input(announcementInput).mutation(async ({ ctx, input }) => {
       const text = await setAnnouncementText(input.text, ctx.user.id);
       await writeAuditEvent({
