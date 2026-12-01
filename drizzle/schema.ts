@@ -553,6 +553,12 @@ export const freepiCredentialSlots = mysqlTable(
      * per launch is what collided.
      */
     sessionId: varchar("sessionId", { length: 64 }),
+    /**
+     * Off means the key stays saved and visible, but no request may lease it.
+     * The panel switch writes this; the pool filter reads it. Nothing is deleted,
+     * so turning a slot back on needs no re-typing of the key.
+     */
+    enabled: boolean("enabled").notNull().default(true),
     lastValidatedAt: timestamp("lastValidatedAt").notNull(),
     updatedByUserId: int("updatedByUserId").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("createdAt").defaultNow().notNull(),

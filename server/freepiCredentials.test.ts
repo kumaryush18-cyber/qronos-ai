@@ -98,6 +98,23 @@ describe("getFreepiCredentialPool", () => {
     ]);
   });
 
+  it("never leases a slot an admin switched off", async () => {
+    dbMocks.loadFreepiCredentialSlotCiphertexts.mockResolvedValue([
+      { slot: 0, label: "off", sessionId: "sess-off", enabled: false, ...encryptFreepiCredential(TOKEN_ONE) },
+      { slot: 1, label: "on", sessionId: "sess-on", enabled: true, ...encryptFreepiCredential(TOKEN_TWO) },
+    ]);
+    const pool = await getFreepiCredentialPool();
+    expect(pool).toHaveLength(1);
+    expect(pool[0]!.slot).toBe(1);
+  });
+
+  it("a row from before the switch existed is still on", async () => {
+    dbMocks.loadFreepiCredentialSlotCiphertexts.mockResolvedValue([
+      { slot: 0, label: null, sessionId: "sess-0", ...encryptFreepiCredential(TOKEN_ONE) },
+    ]);
+    await expect(getFreepiCredentialPool()).resolves.toHaveLength(1);
+  });
+
   it("gives a row without a session id one stable value, never a random one per read", async () => {
     dbMocks.loadFreepiCredentialSlotCiphertexts.mockResolvedValue([
       { slot: 4, label: null, ...encryptFreepiCredential(TOKEN_ONE) },

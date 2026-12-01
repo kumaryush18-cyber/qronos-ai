@@ -136,6 +136,20 @@ export function FreepiCredentialPanel() {
     },
   });
 
+  // The switch beside a saved key: off means the pool never leases it again, while
+  // the key itself stays saved, so turning it back on needs no re-typing.
+  const toggleEnabled = trpc.admin.setFreepiCredentialEnabled.useMutation({
+    onSuccess: async (_result, variables) => {
+      setBusySlot(null);
+      await refresh();
+      toast.success(`Slot ${variables.slot + 1} is ${variables.enabled ? "on" : "off"}`);
+    },
+    onError: (error) => {
+      setBusySlot(null);
+      toast.error(error.message);
+    },
+  });
+
   const savedCount = slots.length;
 
   return (
@@ -191,23 +205,63 @@ export function FreepiCredentialPanel() {
                       : "Empty"}
                   </p>
                 </div>
-                <Badge
-                  className={`border-0 text-[10px] ${
-                    saved && row?.ok
-                      ? "bg-[#c9ff73]/10 text-[#c9ff73]"
-                      : saved && row && !row.ok
-                        ? "bg-[#ff6b6b]/10 text-[#ff9b9b]"
-                        : saved
-                          ? "bg-white/6 text-[#9fa0ad]"
-                          : "bg-white/6 text-[#9fa0ad]"
-                  }`}
-                >
-                  {saved && row?.ok ? "Ready" : saved && row && !row.ok ? "Check it" : saved ? "Ready" : "Empty"}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge
+                    className={`border-0 text-[10px] ${
+                      saved && saved.enabled === false
+                        ? "bg-white/6 text-[#858697]"
+                        : saved && row?.ok
+                          ? "bg-[#c9ff73]/10 text-[#c9ff73]"
+                          : saved && row && !row.ok
+                            ? "bg-[#ff6b6b]/10 text-[#ff9b9b]"
+                            : "bg-white/6 text-[#9fa0ad]"
+                    }`}
+                  >
+                    {saved && saved.enabled === false
+                      ? "Off"
+                      : saved && row?.ok
+                        ? "Ready"
+                        : saved && row && !row.ok
+                          ? "Check it"
+                          : saved
+                            ? "Ready"
+                            : "Empty"}
+                  </Badge>
+                  {saved ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={saved.enabled !== false}
+                      aria-label={`Slot ${slot + 1} ${saved.enabled === false ? "off, click to turn on" : "on, click to turn off"}`}
+                      disabled={pending}
+                      onClick={() => {
+                        const next = saved.enabled === false;
+                        setBusySlot(slot);
+                        toggleEnabled.mutate({ slot, enabled: next });
+                      }}
+                      className={`relative h-4 w-8 shrink-0 rounded-full border transition-colors disabled:opacity-50 ${
+                        saved.enabled === false
+                          ? "border-white/10 bg-white/10"
+                          : "border-[#c9ff73]/40 bg-[#c9ff73]/25"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-2.5 w-2.5 rounded-full transition-all ${
+                          saved.enabled === false ? "left-0.5 bg-[#858697]" : "left-4 bg-[#c9ff73]"
+                        }`}
+                      />
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               {saved ? (
                 <div className="mt-3 rounded-lg border border-white/6 bg-white/[.02] px-3 py-2">
+                  {saved.enabled === false ? (
+                    <p className="mb-2 text-[10px] text-[#c6b98a]">
+                      Parked: this key is saved but serves no request until you switch it back on.
+                    </p>
+                  ) : null}
                   {row ? (
                     row.ok ? (
                       <>

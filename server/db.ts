@@ -182,6 +182,8 @@ export type FreepiCredentialSlotSummary = {
   lastValidatedAt: Date;
   updatedAt: Date;
   updatedByUserId: number | null;
+  /** False when an admin switched this slot off: saved and shown, never leased. */
+  enabled: boolean;
 };
 export type AdminEmailProviderCount = { provider: string; accountCount: number };
 export type UserWithDiscordVerification = typeof users.$inferSelect & { discordVerifiedAt: Date | null };
@@ -3353,6 +3355,7 @@ export async function listFreepiCredentialSlotSummaries(): Promise<FreepiCredent
     lastValidatedAt: freepiCredentialSlots.lastValidatedAt,
     updatedAt: freepiCredentialSlots.updatedAt,
     updatedByUserId: freepiCredentialSlots.updatedByUserId,
+    enabled: freepiCredentialSlots.enabled,
   }).from(freepiCredentialSlots).orderBy(freepiCredentialSlots.slot);
   return rows.map(row => ({
     slot: row.slot,
@@ -3361,6 +3364,7 @@ export async function listFreepiCredentialSlotSummaries(): Promise<FreepiCredent
     lastValidatedAt: row.lastValidatedAt,
     updatedAt: row.updatedAt,
     updatedByUserId: row.updatedByUserId,
+    enabled: row.enabled !== false,
   }));
 }
 
@@ -3377,6 +3381,9 @@ export async function loadFreepiCredentialSlotCiphertexts() {
     // The stable session id for this token. Without it in the select the pool fell
     // back to a slot-derived value and Gravity kept seeing a new session.
     sessionId: freepiCredentialSlots.sessionId,
+    // A slot an admin switched off must never be leased, so the pool read has to
+    // see the switch, not just the panel.
+    enabled: freepiCredentialSlots.enabled,
   }).from(freepiCredentialSlots).orderBy(freepiCredentialSlots.slot);
 }
 
@@ -3395,6 +3402,20 @@ export async function rotateFreepiCredentialSessions(slot?: number): Promise<num
     .set({ sessionId: randomUUID(), updatedAt: new Date() });
   const updated = slot === undefined ? await statement : await statement.where(eq(freepiCredentialSlots.slot, slot));
   return Number((updated as { rowsAffected?: number } | undefined)?.rowsAffected ?? 0);
+}
+
+/**
+ * Turns one slot on or off. Nothing is deleted, so turning it back on costs no
+ * new key. Returns false when no such slot exists.
+ */
+export async function setFreepiCredentialSlotEnabled(slot: number, enabled: boolean): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const updated = await db
+    .update(freepiCredentialSlots)
+    .set({ enabled, updatedAt: new Date() })
+    .where(eq(freepiCredentialSlots.slot, slot));
+  return Number((updated as { rowsAffected?: number } | undefined)?.rowsAffected ?? 0) > 0;
 }
 
 /** Writes one slot, replacing whatever was there. Validation happens before this call. */

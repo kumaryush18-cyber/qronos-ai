@@ -91,6 +91,17 @@ try {
   } else {
     done.push("sessionId column already there");
   }
+  // The per-slot switch: a key that misbehaves is parked, not deleted.
+  const [enabledColumn] = await conn.query(
+    `SELECT COUNT(*) AS n FROM information_schema.columns
+      WHERE table_schema = DATABASE() AND table_name = 'freepi_credential_slots' AND column_name = 'enabled'`,
+  );
+  if (Number(enabledColumn[0]?.n ?? 0) === 0) {
+    await conn.query("ALTER TABLE `freepi_credential_slots` ADD COLUMN `enabled` tinyint(1) NOT NULL DEFAULT 1");
+    done.push("enabled column added");
+  } else {
+    done.push("enabled column already there");
+  }
   const [filled] = await conn.query(
     "UPDATE `freepi_credential_slots` SET `sessionId` = UUID() WHERE `sessionId` IS NULL OR `sessionId` = ''",
   );

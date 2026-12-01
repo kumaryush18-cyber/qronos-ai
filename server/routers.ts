@@ -105,6 +105,7 @@ import {
   listFreepiCredentialSlotSummaries,
   setFreepiCredentialSlot,
   removeFreepiCredentialSlot,
+  setFreepiCredentialSlotEnabled,
   getClaudeFable5NvidiaProviderSettings,
   updateClaudeFable5NvidiaProviderSettings,
   getRecentClaudeFable5FailureLogs,
@@ -2356,6 +2357,32 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
           metadata: { slot: input.slot },
         });
         return { slots };
+      }),
+    /**
+     * The switch beside each shared key.
+     *
+     * Off keeps the key saved and visible, and stops it being handed to a request.
+     * That is the whole point: a key that misbehaves is parked in one click instead
+     * of being deleted and re-typed later.
+     */
+    setFreepiCredentialEnabled: adminProcedure
+      .input(
+        z.object({
+          slot: z.number().int().min(0).max(FREEPI_CREDENTIAL_POOL_SIZE - 1),
+          enabled: z.boolean(),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        const changed = await setFreepiCredentialSlotEnabled(input.slot, input.enabled);
+        invalidateFreepiCredentialPool();
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: input.enabled ? "provider.freepi.token_enabled" : "provider.freepi.token_disabled",
+          entityType: "provider",
+          entityId: "free-pi",
+          metadata: { slot: input.slot },
+        });
+        return { slots: await listFreepiCredentialSlotSummaries(), changed };
       }),
     setAnnouncement: adminProcedure.input(announcementInput).mutation(async ({ ctx, input }) => {
       const text = await setAnnouncementText(input.text, ctx.user.id);

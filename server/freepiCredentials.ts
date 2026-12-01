@@ -111,6 +111,8 @@ export async function getFreepiCredentialPool(
 
   const entries: FreepiCredentialSelection[] = [];
   for (const row of rows) {
+    // Switched off in the panel: the key stays saved, but it serves nothing.
+    if ((row as { enabled?: boolean | null }).enabled === false) continue;
     try {
       entries.push({
         token: decryptFreepiCredential(row),
