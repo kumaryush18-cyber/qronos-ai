@@ -206,6 +206,15 @@ async function startServer() {
       createContext,
     })
   );
+  // An API path that no route claimed is a 404, not a web page.
+  //
+  // Without this, a retired endpoint (/api/cli/free/* was removed with the free
+  // models) fell through to the SPA and answered 200 with index.html. A client
+  // parsing that as JSON produced a confusing failure instead of an honest "gone".
+  app.use("/api", (req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
+
   // development mode uses Vite, production mode uses static files
   if (process.env.NODE_ENV !== "production") {
     await setupVite(app, server);
