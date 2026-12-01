@@ -13,8 +13,7 @@ import {
 import { apiKeys, users } from "../drizzle/schema";
 import { and, eq } from "drizzle-orm";
 import { QRONOS_MODEL_CATALOGUE } from "./modelCatalogue";
-import { resolveCliVersionInfo } from "./cliVersionGate";
-import { proxyEnabled } from "./freeProxy";
+import { resolveLiveCliVersionInfo } from "./cliPublishedVersion";
 
 interface DeviceSession {
   sessionId: string;
@@ -293,7 +292,7 @@ export function registerGitHubDeviceAuth(app: Express) {
   app.post("/api/auth/token", handleTokenPoll);
 
   // 4. GET /client-version - Handshake endpoint for CLI version and model routing
-  const handleClientVersion = (_req: Request, res: Response) => {
+  const handleClientVersion = async (_req: Request, res: Response) => {
     const models = QRONOS_MODEL_CATALOGUE.map((m) => {
       const isFree =
         !m.isPremium &&
@@ -308,15 +307,13 @@ export function registerGitHubDeviceAuth(app: Express) {
       };
     });
 
-    const versionInfo = resolveCliVersionInfo();
+    // Read from npm, so every publish becomes the minimum by itself.
+    const versionInfo = await resolveLiveCliVersionInfo();
     return res.status(200).json({
       // Below `min` the CLI updates itself and relaunches, so an old install can
       // never talk to this gateway. See server/cliVersionGate.ts.
       min: versionInfo.min,
       latest: versionInfo.latest,
-      // One switch for the free-model proxy: the CLI reads it and asks our gateway
-      // instead of the upstream. Flipping it back is the rollback.
-      freeProxy: proxyEnabled(),
       model: "claude-sonnet-5.5",
       notice: "⚡ Welcome to Qronos CLI — autonomous AI coding agent. 10M tokens active.",
       models,
