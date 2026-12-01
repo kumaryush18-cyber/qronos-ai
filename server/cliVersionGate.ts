@@ -17,7 +17,7 @@
 // or answers garbage would lock every user out, so it never can.
 
 /** The released CLI version. Bump this in the same change that bumps the CLI. */
-export const CLI_LATEST_VERSION = "1.0.35";
+export const CLI_LATEST_VERSION = "1.0.36";
 
 /**
  * The oldest version allowed to run at all. Equal to the latest on purpose: an
