@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-const GLM_TOOL_CONTINUATION_VAULT_CONTEXT = "Qronos:GlmToolContinuationVault:v1";
+const GLM_TOOL_CONTINUATION_VAULT_CONTEXT = "TokenForge:GlmToolContinuationVault:v1";
 
 export type GlmPrivateToolContinuation = {
   role: "assistant";
@@ -21,7 +21,7 @@ export type EncryptedGlmToolContinuation = {
 
 function encryptionKey() {
   const secret = process.env.JWT_SECRET?.trim();
-  if (!secret) throw new Error("Qronos GLM continuation vault is unavailable");
+  if (!secret) throw new Error("TokenForge GLM continuation vault is unavailable");
   return createHash("sha256").update(`${GLM_TOOL_CONTINUATION_VAULT_CONTEXT}\u0000${secret}`).digest();
 }
 

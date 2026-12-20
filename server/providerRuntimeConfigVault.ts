@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-const PROVIDER_RUNTIME_CONFIG_CONTEXT = "Qronos:ProviderRuntimeConfigVault:v1";
+const PROVIDER_RUNTIME_CONFIG_CONTEXT = "TokenForge:ProviderRuntimeConfigVault:v1";
+
+const QRONOS_RUNTIME_CONFIG_CONTEXT = "Qronos:ProviderRuntimeConfigVault:v1";
 
 export type EncryptedProviderRuntimeConfig = {
   ciphertext: string;
@@ -8,10 +10,10 @@ export type EncryptedProviderRuntimeConfig = {
   authTag: string;
 };
 
-function encryptionKey() {
+function encryptionKey(context: string = PROVIDER_RUNTIME_CONFIG_CONTEXT) {
   const secret = process.env.JWT_SECRET?.trim();
-  if (!secret) throw new Error("Qronos provider configuration vault is unavailable");
-  return createHash("sha256").update(`${PROVIDER_RUNTIME_CONFIG_CONTEXT}\u0000${secret}`).digest();
+  if (!secret) throw new Error("TokenForge provider configuration vault is unavailable");
+  return createHash("sha256").update(`${context}\u0000${secret}`).digest();
 }
 
 export function encryptProviderRuntimeConfig(value: unknown): EncryptedProviderRuntimeConfig {
@@ -23,7 +25,15 @@ export function encryptProviderRuntimeConfig(value: unknown): EncryptedProviderR
 }
 
 export function decryptProviderRuntimeConfig(value: EncryptedProviderRuntimeConfig): unknown {
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(value.iv, "base64"));
-  decipher.setAuthTag(Buffer.from(value.authTag, "base64"));
-  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.ciphertext, "base64")), decipher.final()]).toString("utf8"));
+  const decryptWith = (key: Buffer) => {
+    const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(value.iv, "base64"));
+    decipher.setAuthTag(Buffer.from(value.authTag, "base64"));
+    return JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.ciphertext, "base64")), decipher.final()]).toString("utf8"));
+  };
+  try {
+    return decryptWith(encryptionKey());
+  } catch {
+    // Compatibility for rows written during the short Qronos-context deploy window.
+    return decryptWith(encryptionKey(QRONOS_RUNTIME_CONFIG_CONTEXT));
+  }
 }

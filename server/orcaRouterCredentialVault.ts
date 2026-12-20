@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-const CREDENTIAL_VAULT_CONTEXT = "Qronos:OrcaRouterCredentialVault:v1";
+const CREDENTIAL_VAULT_CONTEXT = "TokenForge:OrcaRouterCredentialVault:v1";
 
 export type EncryptedCredential = {
   ciphertext: string;
@@ -11,7 +11,7 @@ export type EncryptedCredential = {
 
 function encryptionKey() {
   const secret = process.env.JWT_SECRET?.trim();
-  if (!secret) throw new Error("Qronos credential vault is unavailable");
+  if (!secret) throw new Error("TokenForge credential vault is unavailable");
   return createHash("sha256").update(`${CREDENTIAL_VAULT_CONTEXT}\u0000${secret}`).digest();
 }
 
