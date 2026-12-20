@@ -5,7 +5,7 @@ import { QRONOS_MODELS } from "@/lib/modelCatalogue";
 import { calculateSettledUsagePricingBreakdownNanos } from "@shared/usagePricing";
 import { trpc } from "@/lib/trpc";
 import { Link } from "wouter";
-import { Activity, ArrowDownLeft, ArrowUpRight, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, CircleDollarSign, Clock, Clock3, Code2, Coins, Filter, Gift, History, KeyRound, Loader2, Mail, Percent, ReceiptText, RotateCcw, ShieldCheck, Sparkles, Terminal, WalletCards, Zap } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowUpRight, CalendarCheck, CalendarDays, CheckCircle2, ChevronDown, CircleDollarSign, Clock, Clock3, Code2, Coins, Cpu, Filter, Gift, History, KeyRound, Loader2, Mail, Percent, ReceiptText, RotateCcw, ShieldCheck, Sparkles, Terminal, WalletCards, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { SolanaPayButton } from "@/components/SolanaPayButton";

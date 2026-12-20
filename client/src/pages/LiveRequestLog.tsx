@@ -203,13 +203,13 @@ export default function LiveRequestLog() {
 
   const [desktopAlerts, setDesktopAlerts] = useState<boolean>(() => {
     if (typeof window === "undefined") return false;
-    const stored = localStorage.getItem("qronos_live_req_notif") ?? localStorage.getItem("tokenforge_live_req_notif");
+    const stored = localStorage.getItem("qronos_live_req_notif");
     return stored === "true";
   });
 
   const [soundAlerts, setSoundAlerts] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
-    const stored = localStorage.getItem("qronos_live_req_sound") ?? localStorage.getItem("tokenforge_live_req_sound");
+    const stored = localStorage.getItem("qronos_live_req_sound");
     return stored !== "false";
   });
 

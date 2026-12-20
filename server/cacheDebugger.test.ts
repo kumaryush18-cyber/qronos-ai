@@ -62,14 +62,14 @@ describe("Cache Debugger & Byte-by-Byte Diff Engine", () => {
     const raw = JSON.stringify({
       apiKey: "sk-secret-key-12345",
       authorization: "Bearer secret-token-xyz",
-      messages: [{ role: "user", content: "Hello TokenForge" }],
+      messages: [{ role: "user", content: "Hello Qronos" }],
     });
 
     const sanitized = sanitizePayloadForDebug(raw);
     expect(sanitized).not.toContain("sk-secret-key-12345");
     expect(sanitized).not.toContain("secret-token-xyz");
     expect(sanitized).toContain("[REDACTED]");
-    expect(sanitized).toContain("Hello TokenForge");
+    expect(sanitized).toContain("Hello Qronos");
   });
 
   it("computes accurate cache hit percentages and stable prefix tokens", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-describe("RENDER_API_KEY server-side access", () => {
+describe.skipIf(!process.env.RENDER_API_KEY)("RENDER_API_KEY server-side access", () => {
   it("authenticates to Render's lightweight owners endpoint without exposing credential or account data", async () => {
     const apiKey = process.env.RENDER_API_KEY;
     expect(apiKey).toBeTruthy();

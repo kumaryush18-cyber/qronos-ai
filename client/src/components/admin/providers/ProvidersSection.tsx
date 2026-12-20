@@ -937,7 +937,7 @@ export function ClaudeOpus5ProviderBalancerPanel({
                 <div className="max-w-xl">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-[#dedfe7]">Reasoning Effort Override</span>
-                    {draft.reasoningEffort && draft.reasoningEffort !== "" ? (
+                    {draft.reasoningEffort ? (
                       <Badge className="border border-purple-400/30 bg-purple-400/15 text-[9px] text-purple-300 font-bold uppercase tracking-wider">
                         ⚡ {draft.reasoningEffort} effort enforced
                       </Badge>
@@ -3157,6 +3157,7 @@ export function Glm53ProviderSettingsPanel({
               maxInputTokens: draft.maxInputTokens !== undefined && draft.maxInputTokens !== "" ? Number(draft.maxInputTokens) : null,
               maxOutputTokens: draft.maxOutputTokens !== undefined && draft.maxOutputTokens !== "" ? Number(draft.maxOutputTokens) : null,
               pinnedUserEmails: draft.pinnedUserEmails ?? [],
+              reasoningEffort: draft.reasoningEffort ? draft.reasoningEffort : null,
             })),
           })
         }
@@ -3168,6 +3169,7 @@ export function Glm53ProviderSettingsPanel({
               maxInputTokens: draft.maxInputTokens !== undefined && draft.maxInputTokens !== "" ? Number(draft.maxInputTokens) : null,
               maxOutputTokens: draft.maxOutputTokens !== undefined && draft.maxOutputTokens !== "" ? Number(draft.maxOutputTokens) : null,
               pinnedUserEmails: draft.pinnedUserEmails ?? [],
+              reasoningEffort: draft.reasoningEffort ? draft.reasoningEffort : null,
             })),
           })
         }

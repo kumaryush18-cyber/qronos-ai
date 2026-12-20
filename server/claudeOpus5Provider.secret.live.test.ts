@@ -5,7 +5,7 @@ const apiKey = process.env.OPENCODE_CLAUDE_OPUS5_API_KEY;
 const model = process.env.OPENCODE_CLAUDE_OPUS5_MODEL;
 const hasProviderConfiguration = Boolean(baseUrl && apiKey && model);
 
-describe.skipIf(!hasProviderConfiguration || process.env.RUN_TOKENFORGE_OPENCODE_CLAUDE_OPUS5_LIVE !== "1")("Claude Opus 5 isolated OpenCode provider credential", () => {
+describe.skipIf(!hasProviderConfiguration || process.env.RUN_QRONOS_OPENCODE_CLAUDE_OPUS5_LIVE !== "1")("Claude Opus 5 isolated OpenCode provider credential", () => {
   it("accepts a lightweight OpenAI-compatible completion using the configured server-only credential", async () => {
     let response: Response;
     try {

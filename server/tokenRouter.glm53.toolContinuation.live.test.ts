@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getTokenRouterCredentialPool } from "./tokenRouterCredentials";
 
-const runLiveProbe = process.env.RUN_TOKENFORGE_GLM53_TOOL_PROBE === "1";
+const runLiveProbe = process.env.RUN_QRONOS_GLM53_TOOL_PROBE === "1";
 const liveIt = runLiveProbe ? it : it.skip;
 const baseUrl = process.env.TOKENROUTER_BASE_URL?.replace(/\/$/, "");
 const model = process.env.TOKENROUTER_GLM53_MODEL?.trim();

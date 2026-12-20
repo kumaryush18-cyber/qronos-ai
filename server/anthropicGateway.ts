@@ -42,9 +42,9 @@ import {
   publicProviderErrorMessage,
   publicProviderFailureStatus,
   sanitizeModelResponsePayload,
-  tokenForgeRequestIpHash,
-  type TokenForgeChatInput,
-  type TokenForgeChatMessage,
+  qronosRequestIpHash,
+  type QronosChatInput,
+  type QronosChatMessage,
   withModelScopedGuidance,
   formatInspectionMessages,
   finalizeProviderLabel,
@@ -68,7 +68,7 @@ import {
   recordCacheDebugEvent,
   generateSessionId,
 } from "./cacheDebugger";
-import { CLUSTER_PROTOCOL_PROVIDER_SLUG, getTokenForgeProviderSlug, isTokenForgeModelId, normalizeModelIdentifier, type TokenForgeModelId } from "./modelCatalogue";
+import { CLUSTER_PROTOCOL_PROVIDER_SLUG, getQronosProviderSlug, isQronosModelId, normalizeModelIdentifier, type QronosModelId } from "./modelCatalogue";
 import { MultimodalRoutingError, payloadContainsVisualData, payloadContainsDocumentData, pruneOldImagesAndDeriveContent } from "./modelCapabilityRouter";
 
 /** Applies only until upstream response headers arrive; successful bodies and SSE streams may continue within the hosting request ceiling. */
@@ -95,7 +95,7 @@ function readWithIdleTimeout(reader: ReadableStreamDefaultReader<Uint8Array>) {
   });
 }
 
-export function providerResponseStartTimeoutMs(model: TokenForgeModelId) {
+export function providerResponseStartTimeoutMs(model: QronosModelId) {
   return model === "claude-opus-5" || model === "claude-opus-5.5" || model === "gpt-6-astra" || model === "gpt-6-sol"
     ? CLAUDE_OPUS5_RESPONSE_START_TIMEOUT_MS
     : PROVIDER_TIMEOUT_MS;
@@ -107,7 +107,7 @@ type AnthropicBlock = { type?: unknown; text?: unknown; id?: unknown; name?: unk
 // TokenRouter exposes the validated Claude routes through OpenAI-compatible Chat
 // Completions. Keep both customer-facing Claude models on the same converter so
 // Claude Code receives consistent Anthropic response, tool, and SSE semantics.
-const OPENAI_TRANSLATED_MESSAGES_MODELS = new Set(["qwen3.8-max", "qwen3.8-27b", "claude-fable-5.1", "claude-fable-5", "claude-opus-5", "claude-opus-5.5", "claude-sonnet-5.5", "claude-sonnet-4.6", "claude-haiku-5.5", "gemini-4-argon", "gpt-6-luna", "gpt-6-sol", "glm-5.3", "glm-5.3-flash", "deepseek-v4-pro", "deepseek-v4-flash", "gpt-6-astra", "kimi-k3", "mercury-3"]);
+const OPENAI_TRANSLATED_MESSAGES_MODELS = new Set(["qwen3.8-max", "qwen3.8-27b", "claude-fable-5.1", "claude-fable-5", "claude-opus-5", "claude-opus-5.5", "claude-sonnet-5.5", "claude-sonnet-4.6", "claude-haiku-5.5", "gemini-4-argon", "gpt-6-luna", "gpt-6-sol", "glm-5.3", "glm-5.3-flash", "deepseek-v4-pro", "deepseek-v4.1-flash-latest", "gpt-6-astra", "kimi-k3", "mercury-3"]);
 
 export const CLAUDE_CODE_REPORTED_COMPACT_TOTAL = 980_000;
 
@@ -254,12 +254,12 @@ export function estimateNativeAnthropicInputTokens(input: { system?: unknown; me
   return estimateFullAnthropicInputTokens(input);
 }
 
-export function translateAnthropicRequest(raw: AnthropicRequest, privateGlmToolContinuations: ReadonlyMap<string, GlmPrivateToolContinuation> = new Map()): TokenForgeChatInput {
+export function translateAnthropicRequest(raw: AnthropicRequest, privateGlmToolContinuations: ReadonlyMap<string, GlmPrivateToolContinuation> = new Map()): QronosChatInput {
   if (typeof raw.model !== "string" || !raw.model.trim()) {
     throw new AnthropicBridgeError(400, "invalid_request_error", "model must be a non-empty Qronos AI Messages-supported model identifier.");
   }
   const model = normalizeModelIdentifier(raw.model);
-  const provider = (isTokenForgeModelId(model) ? getTokenForgeProviderSlug(model) : null) || (model === "gpt-5" ? CLUSTER_PROTOCOL_PROVIDER_SLUG : null);
+  const provider = (isQronosModelId(model) ? getQronosProviderSlug(model) : null) || (model === "gpt-5" ? CLUSTER_PROTOCOL_PROVIDER_SLUG : null);
   if (provider !== CLUSTER_PROTOCOL_PROVIDER_SLUG && !OPENAI_TRANSLATED_MESSAGES_MODELS.has(model)) {
     throw new AnthropicBridgeError(400, "invalid_request_error", `The Anthropic Messages endpoint does not support the requested Qronos AI model ("${raw.model}").`);
   }
@@ -282,7 +282,7 @@ export function translateAnthropicRequest(raw: AnthropicRequest, privateGlmToolC
   const maxTokens = typeof raw.max_tokens === "number" ? raw.max_tokens : undefined;
   const temperature = typeof raw.temperature === "number" ? raw.temperature : undefined;
 
-  const messages: TokenForgeChatMessage[] = [];
+  const messages: QronosChatMessage[] = [];
   const systemInstructions: string[] = raw.system === undefined ? [] : [systemToText(raw.system)];
 
   // Helper to append a user turn without creating consecutive user messages,
@@ -424,14 +424,14 @@ export function translateAnthropicRequest(raw: AnthropicRequest, privateGlmToolC
       if (text || toolCalls.length > 0) {
         messages.push(canReplayPrivateGlmToolContinuation
           ? privateGlmToolContinuation!
-          : { role: "assistant", content: text || null, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}) } as TokenForgeChatMessage);
+          : { role: "assistant", content: text || null, ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}) } as QronosChatMessage);
       }
     } else {
       const canReplayPrivateGlmToolResults = model === "glm-5.3" && toolResults.length > 0
         && toolResults.every(result => privateGlmToolContinuations.has(result.toolUseId));
       if ((usesOpenAiNativeToolResults || canReplayPrivateGlmToolResults) && toolResults.length > 0) {
         for (const result of toolResults) {
-          messages.push({ role: "tool", tool_call_id: result.toolUseId, content: result.content } as TokenForgeChatMessage);
+          messages.push({ role: "tool", tool_call_id: result.toolUseId, content: result.content } as QronosChatMessage);
         }
         if (imageParts.length > 0) {
           const parts: unknown[] = [];
@@ -472,7 +472,7 @@ export function translateAnthropicRequest(raw: AnthropicRequest, privateGlmToolC
     }
   }
 
-  const translated: TokenForgeChatInput = {
+  const translated: QronosChatInput = {
     model,
     messages,
     stream: raw.stream === true,
@@ -688,7 +688,7 @@ export function estimateAnthropicCacheBreakdown(raw: { system?: unknown; tools?:
   };
 }
 
-export function estimateInputTokens(messages: TokenForgeChatMessage[]) {
+export function estimateInputTokens(messages: QronosChatMessage[]) {
   return messages.reduce((total, message) => total + estimateMessageTokens(message.content) + 4, 0);
 }
 
@@ -715,7 +715,8 @@ function normalizedTokens(usage: Usage, inputEstimate: number, fallbackOutput?: 
       ? Math.max(0, Math.trunc(fallbackOutput))
       : estimateTextTokens(fallbackOutput);
   }
-  return { inputTokens, outputTokens: Math.max(0, outputTokens) };
+  const safeOutput = Math.max(0, outputTokens);
+  return { inputTokens, outputTokens: safeOutput, totalTokens: inputTokens + safeOutput };
 }
 
 function toStopReason(reason: unknown) {
@@ -890,7 +891,7 @@ function canonicalAnthropicManagedIdentityResponse(
   return res.end();
 }
 
-function nativeTokenRouterResponse(model: TokenForgeModelId, payload: unknown): (Record<string, any> & { model: TokenForgeModelId }) | null {
+function nativeTokenRouterResponse(model: QronosModelId, payload: unknown): (Record<string, any> & { model: QronosModelId }) | null {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   return { ...(payload as Record<string, unknown>), model };
 }
@@ -904,10 +905,11 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
       ? respondError(res, requestId, error.status, error.type, error.message)
       : respondError(res, requestId, 400, "invalid_request_error", "The Messages request could not be processed.");
   }
-  const model: TokenForgeModelId = input.model;
+  const model: QronosModelId = input.model;
   if (!(await isModelAvailable(model))) return respondError(res, requestId, 503, "api_error", "The requested model is temporarily unavailable. Retry shortly or choose another available model.");
 
-  const probeMessages = (input.messages ?? []).map(m => ({ role: m.role, content: m.content }));
+  const rawMessages = Array.isArray(input.messages) ? input.messages : [];
+  const probeMessages = rawMessages.map((m: any) => ({ role: m?.role, content: m?.content }));
   const probeInspection = await inspectManagedSafetyProbeAsync(probeMessages);
   if (isStrictPublicManagedModel(model) && (probeInspection.isProbe || isManagedIdentityDisclosureRequest(probeMessages))) {
     const userText = probeInspection.text || lastUserText(probeMessages) || "";
@@ -964,7 +966,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
     );
   }
 
-  const ipHash = tokenForgeRequestIpHash(req);
+  const ipHash = qronosRequestIpHash(req);
   const quota = await getQuotaStatus(key.userId);
   if (!quota) return respondError(res, requestId, 503, "api_error", "Account status is temporarily unavailable. Retry shortly.");
   if (quota.suspended) return respondError(res, requestId, 403, "permission_error", "This account is currently suspended.");
@@ -981,7 +983,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
       requestId,
       403,
       "permission_error",
-      `Access denied: The model '${model}' does not have the Token Plan tag enabled. Please ask an administrator to enable the Token Plan tag for '${model}', or use a PAYG / standard API key.`
+      `Access denied: The model '${model}' is not available for Token Plan access. Please use a PAYG API key or choose another model.`
     );
   }
   if (keyGroup === "payg" && !modelAccess.isPayg) {
@@ -1074,7 +1076,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerLabel, multimodalTag || isMultimodal), latencyMs: Date.now() - startedAt, errorMessage: message });
       return respondError(res, requestId, 503, "api_error", message);
     }
-    const outputText = response.content?.map(c => typeof c === "object" && c && "text" in c ? (c as { text: string }).text : "").join("\n") ?? "";
+    const outputText = response.content?.map((c: any) => typeof c === "object" && c && "text" in c ? (c as { text: string }).text : "").join("\n") ?? "";
     const tokens = normalizedTokens(usageFrom(response), estimatedInputTokens, outputText);
     const chargeNanos = calculateCreditChargeNanos(model, tokens.inputTokens, tokens.outputTokens, pricingTier);
     const settlement = await settleReservedCredit({
@@ -1303,7 +1305,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
         model,
         provider: finalizeProviderLabel(providerLabel, isMultimodal),
         source: "api",
-        userInput: formatInspectionMessages(messages),
+        userInput: formatInspectionMessages(input.messages),
         outputResponse: streamedOutputText || "",
         ipAddress: (req.headers["x-forwarded-for"] as string) || req.ip || null,
       }).catch(() => undefined);
@@ -1364,7 +1366,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
 
     const raw = (req.body ?? {}) as AnthropicRequest;
     const requestedModel = typeof raw.model === "string" ? normalizeModelIdentifier(raw.model) : raw.model;
-    let input: TokenForgeChatInput;
+    let input: QronosChatInput;
     try {
       const privateGlmToolContinuations = requestedModel === "glm-5.3"
         ? await loadGlmToolContinuations(key.userId, anthropicToolResultIds(raw))
@@ -1375,7 +1377,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
         ? respondError(res, requestId, error.status, error.type, error.message)
         : respondError(res, requestId, 400, "invalid_request_error", "The Messages request could not be processed.");
     }
-    const model = input.model as TokenForgeModelId;
+    const model = input.model as QronosModelId;
     const translatedMessages = input.messages ?? [];
     const firstUserMsg = Array.isArray(translatedMessages) ? translatedMessages.find(m => m?.role === "user")?.content : undefined;
     const firstUserText = typeof firstUserMsg === "string" ? firstUserMsg : Array.isArray(firstUserMsg) ? ((firstUserMsg as any[]).find((p: any) => p?.type === "text")?.text || "") : "";
@@ -1424,7 +1426,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       return canonicalAnthropicManagedIdentityResponse(res, requestId, model, outputShown, input.stream);
     }
 
-    const upstreamInput: TokenForgeChatInput = {
+    const upstreamInput: QronosChatInput = {
       ...input,
       messages: withModelScopedGuidance(model, translatedMessages),
     };
@@ -1443,7 +1445,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
         requestId,
         403,
         "permission_error",
-        `Access denied: The model '${model}' does not have the Token Plan tag enabled. Please ask an administrator to enable the Token Plan tag for '${model}', or use a PAYG / standard API key.`
+        `Access denied: The model '${model}' is not available for Token Plan access. Please use a PAYG API key or choose another model.`
       );
     }
 
@@ -1471,7 +1473,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       );
     }
 
-    const ipHash = tokenForgeRequestIpHash(req);
+    const ipHash = qronosRequestIpHash(req);
     const quota = await getQuotaStatus(key.userId);
     if (!quota) return respondError(res, requestId, 503, "api_error", "Account status is temporarily unavailable. Retry shortly.");
     if (quota.suspended) return respondError(res, requestId, 403, "permission_error", "This account is currently suspended.");
@@ -1855,7 +1857,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
           const matchedKeywords = streamingFilter.formatScrubbedSummary?.() || "Upstream Brand Scrubbed in Stream";
           void recordSafetyAudit({
             userId: key.userId,
-            model: model as TokenForgeModelId,
+            model: model as QronosModelId,
             triggerType: "upstream_leak_scrubbed",
             matchedKeywords,
             userInput: firstUserText || "User streaming prompt",
@@ -1867,7 +1869,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       if (!failed && textIndex === null && toolIndexes.size === 0 && streamedReasoningText.trim()) {
         isStreamReasoningPromoted = true;
         textIndex = nextIndex++;
-        const reasoningText = publicManagedContent(model as TokenForgeModelId, streamedReasoningText, false, undefined, { userId: key.userId }) || publicIdentityForManagedModel(model as TokenForgeModelId);
+        const reasoningText = publicManagedContent(model as QronosModelId, streamedReasoningText, false, undefined, { userId: key.userId }) || publicIdentityForManagedModel(model as QronosModelId);
         writeSse(res, "content_block_start", { type: "content_block_start", index: textIndex, content_block: { type: "text", text: "" } });
         writeSse(res, "content_block_delta", { type: "content_block_delta", index: textIndex, delta: { type: "text_delta", text: reasoningText } });
         writeSse(res, "content_block_stop", { type: "content_block_stop", index: textIndex });

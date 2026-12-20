@@ -37,7 +37,7 @@ export function DiscordBypassSection() {
   const [lastResult, setLastResult] = useState<{
     success: boolean;
     message: string;
-    user?: { id: number; email: string; name: string | null; tokensAwarded?: number };
+    user?: { id: number; email: string | null; name: string | null; tokensAwarded?: number };
   } | null>(null);
 
   const utils = trpc.useUtils();

@@ -54,8 +54,8 @@ import {
 } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 import { hashPassword, isPermanentEmailAddress, normalizeEmail, nextFailedLoginState, normalizeEmailAllowlistEntries, retryAfterSeconds, verifyPassword } from "./localAuth";
-import { DAILY_CHECKIN_CREDIT_NANOS, INTRODUCTORY_CREDIT_NANOS, NANODOLLARS_PER_DOLLAR, TOKENFORGE_TOKEN_BASELINE, TOKENFORGE_TOKEN_HISTORICAL, setActivePricingOverrides, registerPricingLoader, type DynamicModelPricingOverride, type PricingTier } from "./creditPricing";
-import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PROVIDER_SLUG, getTokenForgeUpstreamModelId, TOKENHARBOR_PROVIDER_SLUG, TOKENROUTER_PROVIDER_SLUG, TOKENFORGE_MODEL_CATALOGUE, TOKENFORGE_MODEL_IDS, syncModelFromDatabaseRecord, getDynamicModelIds, normalizeModelIdentifier, type TokenForgeModelId } from "./modelCatalogue";
+import { DAILY_CHECKIN_CREDIT_NANOS, INTRODUCTORY_CREDIT_NANOS, NANODOLLARS_PER_DOLLAR, QRONOS_TOKEN_BASELINE, QRONOS_TOKEN_HISTORICAL, setActivePricingOverrides, registerPricingLoader, type DynamicModelPricingOverride, type PricingTier } from "./creditPricing";
+import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PROVIDER_SLUG, getQronosUpstreamModelId, TOKENHARBOR_PROVIDER_SLUG, TOKENROUTER_PROVIDER_SLUG, QRONOS_MODEL_CATALOGUE, QRONOS_MODEL_IDS, syncModelFromDatabaseRecord, getDynamicModelIds, normalizeModelIdentifier, type QronosModelId } from "./modelCatalogue";
 import { getClusterProtocolCredentialPool } from "./clusterProtocolCredentials";
 import { getFxqidianCredentialPool } from "./fxqidianCredentials";
 import { getTokenRouterCredentialPool } from "./tokenRouterCredentials";
@@ -67,7 +67,7 @@ import { decryptBaiReasoningContinuation, encryptBaiReasoningContinuation } from
 import { decryptGlmToolContinuation, encryptGlmToolContinuation, type GlmPrivateToolContinuation } from "./glmToolContinuationVault";
 import { decryptProviderRuntimeConfig, encryptProviderRuntimeConfig } from "./providerRuntimeConfigVault";
 import { cached, bustCache, setCached } from "./memoryCache";
-import { QRONOS_REFERRAL_SIGNUP_TOKENS, QRONOS_REFERRAL_SIGNUP_INVITER_TOKENS, QRONOS_REFERRAL_SIGNUP_NEW_USER_TOKENS, TOKENFORGE_REFERRAL_REWARD_NANOS, isSpecialReferralCampaignCode, normalizeReferralCode } from "../shared/referrals";
+import { QRONOS_REFERRAL_SIGNUP_TOKENS, QRONOS_REFERRAL_SIGNUP_INVITER_TOKENS, QRONOS_REFERRAL_SIGNUP_NEW_USER_TOKENS, QRONOS_REFERRAL_REWARD_NANOS, isSpecialReferralCampaignCode, normalizeReferralCode } from "../shared/referrals";
 import { getUserGeoRegistry, recordUserGeo } from "./geo";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -126,8 +126,8 @@ export const PINNED_USER_ROUTING_POLICY_KEY = "pinned_user_routing_policy_v1";
 const PLAYGROUND_MAINTENANCE_SETTING_KEY = "playground_maintenance";
 const MAINTENANCE_COUNTDOWN_SETTING_KEY = "maintenance_countdown_v1";
 const PLATFORM_MAINTENANCE_MESSAGES_SETTING_KEY = "platform_maintenance_messages_v1";
-export const PLATFORM_MAINTENANCE_ERROR_MESSAGE = "Platform under maintenance, contact administrator on Discord";
-export const PLAYGROUND_MAINTENANCE_ERROR_MESSAGE = "Platform under maintenance, contact administrator on Discord";
+export const PLATFORM_MAINTENANCE_ERROR_MESSAGE = "Platform is under maintenance. Please try again shortly.";
+export const PLAYGROUND_MAINTENANCE_ERROR_MESSAGE = "Platform is under maintenance. Please try again shortly.";
 const CLAUDE_FABLE5_NVIDIA_RUNTIME_SETTING_KEY = "claude_fable5_nvidia_runtime_v1";
 const CLAUDE_OPUS5_TOKENREPLY_RUNTIME_SETTING_KEY = "claude_opus5_tokenreply_runtime_v1";
 const GLM53_RUNTIME_SETTING_KEY = "glm53_runtime_v1";
@@ -162,16 +162,16 @@ export class DeletedAccountIdentityError extends Error {
 /** A nonblocking, non-reversible marker shown once after an administrator cleans up an unverified Discord account. */
 export class DiscordUnverifiedAccountDeletedError extends Error {
   constructor() {
-    super("Your previous account was not verified by Discord, so it was deleted by an administrator. You can create a new Qronos AI account with this email.");
+    super("Your previous account was not verified by Discord and was removed. You can create a new Qronos AI account with this email.");
     this.name = "DiscordUnverifiedAccountDeletedError";
   }
 }
 
 export type ApiKeyRecord = typeof apiKeys.$inferSelect;
-type ApiKeyLookupDatabase = Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select">;
+type ApiKeyLookupDatabase = Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "delete">;
 type AccountDeletionDatabase = Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "transaction">;
 type CreditSettlementDatabase = Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select" | "transaction">;
-export type EmailAllowlistConfig = { entries: string[]; updatedAt: Date; updatedByUserId: number | null };
+export type EmailAllowlistConfig = { entries: string[]; updatedAt: Date | null; updatedByUserId: number | null };
 export type OrcaRouterCredentialSlotSummary = { slot: number; fingerprintSuffix: string; lastValidatedAt: Date; updatedAt: Date; updatedByUserId: number | null };
 export type AdminEmailProviderCount = { provider: string; accountCount: number };
 export type UserWithDiscordVerification = typeof users.$inferSelect & { discordVerifiedAt: Date | null };
@@ -179,7 +179,7 @@ import type { UserTier } from "../drizzle/schema";
 export type { UserTier };
 const GLM_TOOL_CONTINUATION_TTL_MS = 10 * 60 * 1_000;
 
-const CATALOGUE_DEFINITIONS = TOKENFORGE_MODEL_CATALOGUE;
+const CATALOGUE_DEFINITIONS = QRONOS_MODEL_CATALOGUE;
 /** Standalone `users` aggregate expression; deliberately unqualified for deployed MySQL compatibility. */
 export const ADMIN_EMAIL_PROVIDER_EXPRESSION = "lower(substring_index(email, '@', -1))";
 
@@ -192,7 +192,7 @@ function hashDeletedIdentity(kind: string, identifier: string) {
   return createHmac("sha256", pepper).update(`deleted:${kind}:${identifier}`).digest("hex");
 }
 
-export async function isDeletedIdentity(kind: "email" | "github" | "open_id", identifier: string) {
+export async function isDeletedIdentity(kind: "email" | "github" | "open_id" | "google", identifier: string) {
   const db = await getDb();
   if (!db) return false;
   const normalized = kind === "email" ? normalizeEmail(identifier) : identifier.trim();
@@ -202,7 +202,7 @@ export async function isDeletedIdentity(kind: "email" | "github" | "open_id", id
   return Boolean(record[0]);
 }
 
-export async function assertIdentityIsNotDeleted(kind: "email" | "github" | "open_id", identifier: string) {
+export async function assertIdentityIsNotDeleted(kind: "email" | "github" | "open_id" | "google", identifier: string) {
   if (await isDeletedIdentity(kind, identifier)) throw new DeletedAccountIdentityError();
 }
 
@@ -1077,7 +1077,7 @@ async function clearDiscordUnverifiedCleanupNotice(emailInput: string) {
 }
 
 /** Advances the global session version so every previously issued browser session becomes invalid. */
-export async function revokeAllTokenForgeSessions() {
+export async function revokeAllQronosSessions() {
   clearSessionVersionCache();
   const db = await getDb();
   if (!db) throw new Error("Qronos AI database is unavailable");
@@ -2311,7 +2311,7 @@ export async function getDb(): Promise<ReturnType<typeof drizzle> | null> {
       };
       if (/tidbcloud\.com|aivencloud\.com/i.test(parsed.hostname)) config.ssl = { rejectUnauthorized: true };
       const pool = mysql.createPool(config as Parameters<typeof mysql.createPool>[0]);
-      pool.on("error", (err: any) => {
+      (pool as any).on("error", (err: any) => {
         const msg = err?.message || String(err);
         console.warn("[Database Pool Event Error]:", msg);
         if (err?.code === "PROTOCOL_CONNECTION_LOST" || /closed|ETIMEDOUT|ECONNRESET/i.test(msg)) {
@@ -2937,7 +2937,7 @@ export async function verifyAndAuthenticateEmail(emailInput: string, referralCod
   // 2. Check if this email was authorized/pre-provisioned by an administrator
   const isAuthorizedByAdmin = await hasPendingPreProvisionedAccountEmail(email);
   if (!isAuthorizedByAdmin) {
-    throw new Error("Email not registered. Please contact administrator to get access.");
+    throw new Error("Email is not registered for access. Please sign up first.");
   }
 
   // 3. User was authorized by admin: initialize account and activate reservation
@@ -2992,6 +2992,7 @@ export const FALLBACK_ADMIN_SESSION_PRINCIPAL: UserWithDiscordVerification = {
   loginMethod: "admin_passcode",
   role: "admin",
   tier: "ultra",
+  creditsEnabled: false,
   createdAt: new Date(),
   updatedAt: new Date(),
   lastSignedIn: new Date(),
@@ -4370,7 +4371,7 @@ export type ClaudeOpus5ProviderRuntime = {
   maxOutputTokens?: number;
   /** Maximum estimated input tokens accepted by this provider. Requests with input <= limit route here with top priority; requests > limit skip this provider. */
   maxInputTokens?: number;
-  /** When true, TokenForge skips synthetic identity system prompts and response suppression for this upstream provider */
+  /** When true, Qronos skips synthetic identity system prompts and response suppression for this upstream provider */
   disableIdentityPrompt?: boolean;
   /** Pinned user emails for dedicated provider affinity routing */
   pinnedUserEmails?: string[];
@@ -5716,7 +5717,7 @@ function deepseekV4ProRuntimeFromEnvironment(): DeepseekV4ProRuntimePayload {
       label: "Environment default",
       enabled: true,
       baseUrl: process.env.TOKENHARBOR_BASE_URL?.trim() ?? "",
-      model: getTokenForgeUpstreamModelId("deepseek-v4-pro") ?? "",
+      model: getQronosUpstreamModelId("deepseek-v4-pro") ?? "",
       apiKeys: [process.env.TOKENHARBOR_API_KEY?.trim() ?? ""],
     }], []),
   };
@@ -6111,7 +6112,8 @@ async function getManagedProviderMetricRuntime(modelId: ManagedProviderMetricMod
 /** Administrator-only view model: keeps fingerprints and raw credentials server-side, returning only current masks and aggregated counts. */
 export async function getManagedProviderKeyMetrics() {
   const db = await getDb();
-  const runtimes = await Promise.all(MANAGED_PROVIDER_METRIC_MODEL_IDS.filter(modelId => modelId !== "claude-opus-5" && modelId !== "claude-sonnet-4.6" && modelId !== "deepseek-v4-pro" && modelId !== "qwen3.8-max" && modelId !== "claude-fable-5.1" && modelId !== "gpt-6-astra" && modelId !== "kimi-k3").map(async modelId => ({ modelId, runtime: await getManagedProviderMetricRuntime(modelId) })));
+  const METRIC_POOL_EXCLUDED = new Set<string>(["claude-opus-5", "claude-sonnet-4.6", "deepseek-v4-pro", "qwen3.8-max", "claude-fable-5.1", "gpt-6-astra", "kimi-k3"]);
+  const runtimes = await Promise.all((MANAGED_PROVIDER_METRIC_MODEL_IDS as readonly string[]).filter(modelId => !METRIC_POOL_EXCLUDED.has(modelId)).map(async modelId => ({ modelId, runtime: await getManagedProviderMetricRuntime(modelId) })));
   const opusRuntime = await getClaudeOpus5RuntimeConfig();
   const sonnetRuntime = await getSonnet46RuntimeConfig();
   const deepseekRuntime = await getDeepseekV4ProRuntimeConfig();
@@ -6431,9 +6433,9 @@ export async function ensureAccountControl(userId: number) {
  * user ID, OAuth access token, refresh token, or profile data.
  */
 /**
- * Binds a Discord identity to exactly one TokenForge account. The unique
+ * Binds a Discord identity to exactly one Qronos account. The unique
  * (provider, providerUserId) constraint rejects re-verification of the same
- * Discord account by another TokenForge account; this returns null when the
+ * Discord account by another Qronos account; this returns null when the
  * Discord user is already linked to a different account.
  */
 export async function bindDiscordIdentity(userId: number, discordUserId: string) {
@@ -6472,7 +6474,7 @@ export async function findUserByDiscordId(discordUserId: string) {
 export async function markDiscordVerified(userId: number) {
   const db = await getDb();
   const controls = await ensureAccountControl(userId);
-  if (!db || !controls) throw new Error("TokenForge account controls are unavailable");
+  if (!db || !controls) throw new Error("Qronos account controls are unavailable");
 
   const verifiedAt = new Date();
   await db.update(accountControls)
@@ -6616,7 +6618,7 @@ export async function resetDiscordVerification(userId: number) {
   if (!account) return null;
 
   const controls = await ensureAccountControl(userId);
-  if (!controls) throw new Error("TokenForge account controls are unavailable");
+  if (!controls) throw new Error("Qronos account controls are unavailable");
   const wasVerified = Boolean(controls.discordVerifiedAt);
   await db.update(accountControls)
     .set({ discordVerifiedAt: null })
@@ -6745,11 +6747,12 @@ export async function purgeRevokedApiKeys() {
 export async function rotateApiKey(
   userId: number,
   apiKeyId: number,
-  label: string,
+  label?: string,
   keyGroup?: "payg" | "bundle" | "token_plan" | "tokens" | "coding_plan"
 ) {
   const db = await getDb();
   let existingGroup: "payg" | "bundle" | "token_plan" | "tokens" | "coding_plan" = keyGroup === "bundle" ? "payg" : (keyGroup ?? "payg");
+  let existingLabel: string | null = null;
   let existingExpiresAt: Date | null = null;
   let existingSpendLimitTokens: number | null = null;
   let existingSpendLimitNanos: number | null = null;
@@ -6761,6 +6764,7 @@ export async function rotateApiKey(
         const raw = (existing as any).keyGroup;
         existingGroup = raw === "bundle" ? "payg" : (raw || "payg");
       }
+      existingLabel = existing.label ?? null;
       existingExpiresAt = existing.expiresAt ? new Date(existing.expiresAt) : null;
       existingSpendLimitTokens = (existing as any).spendLimitTokens ?? null;
       existingSpendLimitNanos = (existing as any).spendLimitNanos ?? null;
@@ -6768,7 +6772,7 @@ export async function rotateApiKey(
   }
   const wasRevoked = await revokeApiKey(userId, apiKeyId);
   if (!wasRevoked) return null;
-  return createApiKey(userId, label, existingGroup, {
+  return createApiKey(userId, label ?? existingLabel ?? "Rotated key", existingGroup, {
     expiresAt: existingExpiresAt,
     spendLimitTokens: existingSpendLimitTokens,
     spendLimitNanos: existingSpendLimitNanos,
@@ -6929,8 +6933,8 @@ export async function getUsageSummary(userId: number) {
 
 export async function getPublicModelTokenMetrics() {
   return cached("public_model_token_metrics", 60_000, async () => {
-    const byModel = Object.fromEntries(TOKENFORGE_MODEL_IDS.map(modelId => [modelId, 0])) as Record<TokenForgeModelId, number>;
-    const empty = { totalTokens: TOKENFORGE_TOKEN_BASELINE, byModel };
+    const byModel = Object.fromEntries(QRONOS_MODEL_IDS.map(modelId => [modelId, 0])) as Record<QronosModelId, number>;
+    const empty = { totalTokens: QRONOS_TOKEN_BASELINE, byModel };
     try {
       const db = await getDb();
       if (!db) return empty;
@@ -6939,10 +6943,10 @@ export async function getPublicModelTokenMetrics() {
         .from(dailyUsage)
         .groupBy(dailyUsage.modelId);
       for (const row of rows) {
-        if (TOKENFORGE_MODEL_IDS.includes(row.modelId as TokenForgeModelId)) byModel[row.modelId as TokenForgeModelId] = Number(row.totalTokens ?? 0);
+        if (QRONOS_MODEL_IDS.includes(row.modelId as QronosModelId)) byModel[row.modelId as QronosModelId] = Number(row.totalTokens ?? 0);
       }
       const recordedTotalTokens = Object.values(byModel).reduce((total, amount) => total + amount, 0);
-      return { totalTokens: TOKENFORGE_TOKEN_BASELINE + recordedTotalTokens, byModel };
+      return { totalTokens: QRONOS_TOKEN_BASELINE + recordedTotalTokens, byModel };
     } catch (error: any) {
       markDatabaseUnhealthy(error?.message ?? String(error));
       return empty;
@@ -7393,34 +7397,37 @@ export async function ensureCatalogue() {
         }
       }
 
-      // Migration: permanently delete retired models from database
-      const RETIRED_MODEL_IDS = [
-        "glm-5.2",
-        "grok-4.5",
-        "qwen3.8-27b",
-        "glm-5.1",
-        "claude-haiku-4.5",
-        "claude-opus-4.5",
-        "claude-opus-4.6",
-        "claude-opus-4.7",
-        "claude-sonnet-4.5",
-        "claude-sonnet-4.6",
-        "gpt-5",
-        "gpt-5-mini",
-        "gpt-5-nano",
-        "gpt-5.4",
-        "gpt-5.5",
-        "minimax-m2",
-        "minimax-m2-7",
-        "qwen3.7-max",
-      ];
-      for (const retiredId of RETIRED_MODEL_IDS) {
-        await db.delete(modelConfigs).where(eq(modelConfigs.modelId, retiredId)).catch(() => undefined);
+      // Migration: rename legacy DeepSeek V4 Flash in place so its configured
+      // tier and PAYG flags survive the hard cut to DeepSeek V4.1 Flash Latest.
+      const legacyDeepseek = await db.select().from(modelConfigs).where(eq(modelConfigs.modelId, "deepseek-v4-flash")).limit(1).catch(() => []);
+      const newDeepseek = await db.select().from(modelConfigs).where(eq(modelConfigs.modelId, "deepseek-v4.1-flash-latest")).limit(1).catch(() => []);
+      if (legacyDeepseek.length > 0) {
+        if (newDeepseek.length === 0) {
+          await db.update(modelConfigs)
+            .set({ modelId: "deepseek-v4.1-flash-latest", displayName: "DeepSeek V4.1 Flash Latest" })
+            .where(eq(modelConfigs.modelId, "deepseek-v4-flash"))
+            .catch(() => undefined);
+        } else {
+          await db.delete(modelConfigs)
+            .where(eq(modelConfigs.modelId, "deepseek-v4-flash"))
+            .catch(() => undefined);
+        }
       }
 
-      // Seed & synchronize all catalogue definitions into modelConfigs
+      // Reconcile: remove any model_configs row whose id is no longer in the
+      // canonical catalogue (shared/modelCatalogue.ts). This keeps retired rows
+      // from living in the database forever.
       const existingDbModels = await db.select().from(modelConfigs).catch(() => []);
-      const existingModelIdMap = new Map(existingDbModels.map(m => [m.modelId, m]));
+      const catalogueIds = new Set(CATALOGUE_DEFINITIONS.map(model => model.id));
+      for (const row of existingDbModels) {
+        if (!catalogueIds.has(row.modelId)) {
+          await db.delete(modelConfigs).where(eq(modelConfigs.modelId, row.modelId)).catch(() => undefined);
+        }
+      }
+      const liveDbModels = existingDbModels.filter(row => catalogueIds.has(row.modelId));
+
+      // Seed & synchronize all catalogue definitions into modelConfigs
+      const existingModelIdMap = new Map(liveDbModels.map(m => [m.modelId, m]));
       for (const model of CATALOGUE_DEFINITIONS) {
         const existing = existingModelIdMap.get(model.id);
         if (!existing) {
@@ -7461,9 +7468,9 @@ export async function isModelAvailable(modelId: string) {
     const snapshot = await getModelAvailabilitySnapshot();
     const match = snapshot.find(m => m.modelId === modelId);
     if (match) return match.available;
-    return TOKENFORGE_MODEL_IDS.includes(modelId as any);
+    return QRONOS_MODEL_IDS.includes(modelId as any);
   } catch (error: any) {
-    return TOKENFORGE_MODEL_IDS.includes(modelId as any);
+    return QRONOS_MODEL_IDS.includes(modelId as any);
   }
 }
 
@@ -7748,7 +7755,7 @@ export async function getAdminAccountModelUsage(userIds: number[]) {
   return normalizeAdminAccountModelUsage(rows);
 }
 
-export type GitHubIdentityInput = { providerUserId: string; email: string; name: string | null; referralCode?: string };
+export type GitHubIdentityInput = { providerUserId: string; email: string; name: string | null; referralCode?: string; accountCreatedAt?: Date | string };
 export type GoogleIdentityInput = { providerUserId: string; email: string; name: string | null; referralCode?: string };
 
 /** Resolves Google by immutable provider subject (sub), securely linking any existing account or creating a fresh one. */
@@ -7920,7 +7927,7 @@ export async function getModelAvailabilitySnapshot() {
 
 const ADMIN_OVERVIEW_CACHE_TTL_MS = 60_000;
 const MODEL_DISTINCT_USAGE_CACHE_TTL_MS = 300_000; // 5 minutes cache for expensive distinct usage scan
-let adminOverviewCache: { at: number; value: unknown } | null = null;
+let adminOverviewCache: { at: number; value: any } | null = null;
 let cachedAllAccountModelUsage: { at: number; data: any[] } | null = null;
 
 export async function getAdminOverview() {
@@ -7993,12 +8000,12 @@ export async function getAdminOverview() {
   });
   const managedProviderKeyMetrics = await getManagedProviderKeyMetrics();
   const realTotalAccounts = Number(totalAccountsRows[0]?.count ?? accounts.length);
-  const value = { models: modelsWithCompactScaling, providers, accounts: composeAdminAccountOverview(accounts, accountUsage), usage: usage.map(row => ({ day: new Date(row.day).toISOString().slice(0, 10), requests: Number(row.requests), tokens: Number(row.tokens) })), emailProviders: normalizeAdminEmailProviderCounts(emailProviderRows), allAccountModelUsage: normalizeAdminGlobalModelUsage(allAccountModelUsageRows), totals: { totalAccounts: realTotalAccounts, totalTokens: TOKENFORGE_TOKEN_BASELINE + Number(totals[0]?.totalTokens ?? 0), totalRequests: Number(totals[0]?.totalRequests ?? 0) }, providerTelemetry, managedProviderKeyMetrics };
+  const value = { models: modelsWithCompactScaling, providers, accounts: composeAdminAccountOverview(accounts, accountUsage), usage: usage.map(row => ({ day: new Date(row.day).toISOString().slice(0, 10), requests: Number(row.requests), tokens: Number(row.tokens) })), emailProviders: normalizeAdminEmailProviderCounts(emailProviderRows), allAccountModelUsage: normalizeAdminGlobalModelUsage(allAccountModelUsageRows), totals: { totalAccounts: realTotalAccounts, totalTokens: QRONOS_TOKEN_BASELINE + Number(totals[0]?.totalTokens ?? 0), totalRequests: Number(totals[0]?.totalRequests ?? 0) }, providerTelemetry, managedProviderKeyMetrics };
   adminOverviewCache = { at: Date.now(), value };
   return value;
 }
 
-/** Deletes a user and every account-owned TokenForge record, retaining only non-reversible hashed identity tombstones. */
+/** Deletes a user and every account-owned Qronos record, retaining only non-reversible hashed identity tombstones. */
 export async function deleteAccountPermanently(userId: number, database?: AccountDeletionDatabase | null) {
   const db = database ?? await getDb();
   if (!db) throw new Error("Qronos AI database is unavailable");
@@ -8270,7 +8277,7 @@ export const DEFAULT_COMPACT_SCALING_MODELS: Record<string, ModelCompactScalingC
   "glm-5.3": { enabled: true, triggerTokens: 500_000 },
   "glm-5.3-flash": { enabled: true, triggerTokens: 500_000 },
   "deepseek-v4-pro": { enabled: true, triggerTokens: 500_000 },
-  "deepseek-v4-flash": { enabled: true, triggerTokens: 500_000 },
+  "deepseek-v4.1-flash-latest": { enabled: true, triggerTokens: 500_000 },
   "gpt-6-astra": { enabled: true, triggerTokens: 500_000 },
   "gpt-6-sol": { enabled: true, triggerTokens: 500_000 },
   "gpt-6-luna": { enabled: true, triggerTokens: 500_000 },
@@ -8594,7 +8601,7 @@ export async function grantDiscordVerifiedAccountGiveaway(input: { actorUserId: 
     await tx.insert(creditAccounts)
       .values(userIds.map(userId => ({ userId, balanceNanos: 0 })))
       // Keep an existing wallet unchanged.  The typed column reference is
-      // essential here: raw `user_id` does not exist in TokenForge's camelCase
+      // essential here: raw `user_id` does not exist in Qronos's camelCase
       // production schema and caused large giveaways to fail before the
       // transaction could credit or ledger any recipient.
       .onDuplicateKeyUpdate({ set: { balanceNanos: sql`${creditAccounts.balanceNanos}` } });
@@ -8717,10 +8724,11 @@ export async function ensureDailyCodingTokens(userId: number): Promise<void> {
 
       await tx.insert(creditLedger).values({
         userId,
-        kind: "daily_refresh",
+        kind: "manual_adjustment",
         amountNanos: 0,
         balanceAfterNanos: 10_000_000,
         referenceId: refId,
+        note: "daily_cli_refresh",
       });
     });
   } catch (err: any) {
@@ -9439,7 +9447,7 @@ export async function hasUserPurchasedPlan(userId: number): Promise<boolean> {
     const upiRes = await db.execute(sql`
       SELECT 1 FROM upi_orders WHERE user_id = ${userId} AND status = 'COMPLETED' LIMIT 1
     `);
-    const rows = upiRes[0] as unknown[];
+    const rows = upiRes[0] as unknown as unknown[];
     if (Array.isArray(rows) && rows.length > 0) {
       return true;
     }
@@ -9450,7 +9458,7 @@ export async function hasUserPurchasedPlan(userId: number): Promise<boolean> {
     const solanaRes = await db.execute(sql`
       SELECT 1 FROM solana_orders WHERE user_id = ${userId} AND status IN ('PAID', 'COMPLETED') LIMIT 1
     `);
-    const rows = solanaRes[0] as unknown[];
+    const rows = solanaRes[0] as unknown as unknown[];
     if (Array.isArray(rows) && rows.length > 0) {
       return true;
     }
@@ -9461,7 +9469,7 @@ export async function hasUserPurchasedPlan(userId: number): Promise<boolean> {
     const dodoRes = await db.execute(sql`
       SELECT 1 FROM dodo_orders WHERE user_id = ${userId} AND status IN ('PAID', 'COMPLETED', 'SUCCEEDED') LIMIT 1
     `);
-    const rows = dodoRes[0] as unknown[];
+    const rows = dodoRes[0] as unknown as unknown[];
     if (Array.isArray(rows) && rows.length > 0) {
       return true;
     }
@@ -9479,9 +9487,9 @@ export async function hasUserPurchasedPlan(userId: number): Promise<boolean> {
             like(creditLedger.referenceId, "upi_pay:%"),
             like(creditLedger.referenceId, "solana_pay:%"),
             like(creditLedger.referenceId, "dodo_pay:%"),
-            like(creditLedger.description, "%UPI%"),
-            like(creditLedger.description, "%Solana%"),
-            like(creditLedger.description, "%Dodo%")
+            like(creditLedger.note, "%UPI%"),
+            like(creditLedger.note, "%Solana%"),
+            like(creditLedger.note, "%Dodo%")
           )
         )
       )
@@ -9563,7 +9571,8 @@ interface RawInviteTrackerData {
     id: string;
     name: string;
     startedAt: string;
-    endedAt: string;
+    endedAt: string | null;
+    isActive?: boolean;
     createdByUserId?: number | null;
     totalInvites: number;
     uniqueInviters: number;
@@ -9861,9 +9870,9 @@ export async function getInviteMilestoneCampaignConfig(): Promise<InviteMileston
       return DEFAULT_INVITE_MILESTONE_CONFIG;
     }
     const row = (await db.select().from(platformSettings).where(eq(platformSettings.settingKey, INVITE_MILESTONE_CAMPAIGN_SETTING_KEY)).limit(1))[0];
-    if (row?.settingValue) {
+    if (row?.value) {
       try {
-        const parsed = JSON.parse(row.settingValue);
+        const parsed = JSON.parse(row.value);
         return {
           ...DEFAULT_INVITE_MILESTONE_CONFIG,
           ...parsed,
@@ -9914,12 +9923,12 @@ export async function saveInviteMilestoneCampaignConfig(
   if (db) {
     await db.insert(platformSettings).values({
       settingKey: INVITE_MILESTONE_CAMPAIGN_SETTING_KEY,
-      settingValue: JSON.stringify(config),
+      value: JSON.stringify(config),
       updatedByUserId: adminUserId ?? null,
       updatedAt: now,
     }).onDuplicateKeyUpdate({
       set: {
-        settingValue: JSON.stringify(config),
+        value: JSON.stringify(config),
         updatedByUserId: adminUserId ?? null,
         updatedAt: now,
       },

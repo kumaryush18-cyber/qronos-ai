@@ -24,7 +24,7 @@ import {
   OPENAI_REPORTED_COMPACT_TOTAL,
 } from "./openaiGateway";
 
-describe("TokenForge Anthropic Messages bridge", () => {
+describe("Qronos Anthropic Messages bridge", () => {
   it("uses the shared neutral error envelope for caller-facing managed-provider failures", () => {
     expect(publicProviderErrorMessage(400)).toBe(PUBLIC_PROVIDER_ERROR_MESSAGE);
     expect(publicProviderErrorMessage(503)).toBe(PUBLIC_PROVIDER_ERROR_MESSAGE);
@@ -130,7 +130,7 @@ describe("TokenForge Anthropic Messages bridge", () => {
     ]);
   });
 
-  it("accepts any positive safe Claude Opus 5 max_tokens value without a TokenForge ceiling", () => {
+  it("accepts any positive safe Claude Opus 5 max_tokens value without a Qronos ceiling", () => {
     expect(translateAnthropicRequest({ model: "claude-opus-5", messages: [{ role: "user", content: "Hello" }], max_tokens: 2_000_000 })).toMatchObject({ max_tokens: 2_000_000 });
     expect(() => translateAnthropicRequest({ model: "claude-opus-5", messages: [{ role: "user", content: "Hello" }], max_tokens: 0 })).toThrow("positive safe integer");
     expect(() => translateAnthropicRequest({ model: "claude-opus-5", messages: [{ role: "user", content: "Hello" }], max_tokens: Number.MAX_SAFE_INTEGER + 1 })).toThrow("positive safe integer");
@@ -262,7 +262,7 @@ describe("TokenForge Anthropic Messages bridge", () => {
 
     expect(translated.messages).toHaveLength(300);
     expect(translated.messages?.at(-1)).toEqual({ role: "assistant", content: "turn-299" });
-    expect(translated.messages?.some(message => typeof message.content === "string" && message.content.includes("compacted by TokenForge"))).toBe(false);
+    expect(translated.messages?.some(message => typeof message.content === "string" && message.content.includes("compacted by Qronos"))).toBe(false);
   });
 
   it("converts an OpenAI-style Cluster tool call into an Anthropic Messages response", () => {

@@ -31,7 +31,9 @@ describe("administrator pre-provisioned accounts", () => {
     expect(activation).toContain("if (Number(claimed[0]?.affectedRows ?? 0) !== 1) return false");
     expect(activation).toContain("tx.insert(accountControls)");
     expect(activation).toContain("onDuplicateKeyUpdate({ set: { discordVerifiedAt: activatedAt } })");
-    expect(activation).toContain('referenceId: `pre-provisioned-introductory:${reservation.id}`');
+    expect(activation).toContain("const currentCreditAccount = (await tx.select().from(creditAccounts)");
+    expect(activation).toContain("await tx.insert(creditAccounts).values({");
+    expect(activation).toContain("balanceNanos: 0");
     expect(dbSource).toContain("const preProvisionedActivation = await activatePreProvisionedAccount(userId, email)");
     expect(dbSource).toContain("preProvisionedActivation ? Promise.resolve() : ensureCreditAccount(userId)");
   });

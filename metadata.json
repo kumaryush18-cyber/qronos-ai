@@ -1,5 +1,5 @@
 {
-  "name": "TokenForge",
+  "name": "Qronos",
   "description": "Multi-model LLM API gateway, developer playground, credit management, and admin operations platform.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

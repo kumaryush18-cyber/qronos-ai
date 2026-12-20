@@ -1,5 +1,5 @@
 """
-TokenForge Solana Pay Integration - FastAPI Backend
+Qronos Solana Pay Integration - FastAPI Backend
 ----------------------------------------------------
 Production-ready backend for accepting Solana Pay payments directly on Solana Devnet,
 using Helius RPC without traditional payment gateways or bank accounts.

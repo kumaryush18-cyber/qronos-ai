@@ -332,7 +332,7 @@ export const creditAccounts = mysqlTable(
   table => [index("credit_accounts_balance_idx").on(table.balanceNanos)],
 );
 
-/** Append-only record of TokenForge promotional-credit grants and usage debits. */
+/** Append-only record of Qronos promotional-credit grants and usage debits. */
 export const creditLedger = mysqlTable(
   "credit_ledger",
   {
@@ -532,7 +532,7 @@ export const orcaRouterCredentialSlots = mysqlTable(
  * Server-encrypted, administrator-managed free-pi tokens.
  *
  * A free-pi token is the credential behind the four free models (Particle,
- * DeepSeek V4.1 Flash, GLM 5.3 Flash, DeepSeek V4 Flash). It is a secret: the
+ * DeepSeek V4.1 Flash Latest, GLM 5.3 Flash). It is a secret: the
  * plaintext is only ever decrypted for a request the server itself makes, or
  * for an administrator's own CLI. The admin panel shows the last six
  * characters of a SHA-256 fingerprint and nothing else.

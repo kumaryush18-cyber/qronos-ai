@@ -12,7 +12,9 @@ import {
   getOrCreateUserByEmail,
 } from "./db";
 
-describe("Kimi K3 Provider Settings & Admin Message Logging", () => {
+const hasDb = Boolean(process.env.DATABASE_URL || process.env.CUSTOM_DATABASE_URL);
+
+describe.skipIf(!hasDb)("Kimi K3 Provider Settings & Admin Message Logging", () => {
   it("allows querying and updating Kimi K3 provider settings with key masking", async () => {
     const admin = await getOrCreateUserByEmail("admin@gmail.com", "Admin User");
     const initial = await getKimiK3ProviderSettings();

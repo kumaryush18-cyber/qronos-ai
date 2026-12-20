@@ -1,4 +1,4 @@
-import { getTokenForgeModel, setIdentityWatchTerms } from "./modelCatalogue";
+import { getQronosModel, setIdentityWatchTerms } from "./modelCatalogue";
 
 /**
  * Per-model identity watch lists.
@@ -168,7 +168,7 @@ export function savedIdentityWatchTerms(model: string): readonly string[] | unde
   if (!key) return undefined;
   const runtime = runtimeIdentityWatchTerms.get(key);
   if (runtime && runtime.length) return runtime;
-  const catalogued = getTokenForgeModel(key)?.identityWatchTerms;
+  const catalogued = getQronosModel(key)?.identityWatchTerms;
   return catalogued && catalogued.length ? catalogued : undefined;
 }
 
@@ -276,7 +276,7 @@ export function identityWatchScopeFor(model: string): IdentityWatchScope {
 
 export function identityWatchPublicName(model: string): string {
   const key = String(model ?? "").trim().toLowerCase();
-  return getTokenForgeModel(key)?.displayName || String(model ?? "").trim();
+  return getQronosModel(key)?.displayName || String(model ?? "").trim();
 }
 
 function rewriteText(text: string, scope: IdentityWatchScope, publicName: string) {

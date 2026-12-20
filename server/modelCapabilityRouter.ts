@@ -1,5 +1,5 @@
 import { findAllMultimodalProviders, MultimodalProviderCandidate } from "./db";
-import { TokenForgeChatInput, ProviderRequestContext, sanitizeUpstreamChatInput, safeFetch } from "./openaiGateway";
+import { QronosChatInput, ProviderRequestContext, sanitizeUpstreamChatInput, safeFetch } from "./openaiGateway";
 import {
   computeImageHash,
   extractImagesFromMessage,
@@ -482,8 +482,8 @@ export function buildUpstreamRequestHeaders(
   };
 
   if (isOpenRouterEndpoint(options.url)) {
-    headers["HTTP-Referer"] = "https://tokenforge.ai";
-    headers["X-Title"] = "TokenForge";
+    headers["HTTP-Referer"] = "https://qronos.me";
+    headers["X-Title"] = "Qronos";
   }
 
   return headers;
@@ -548,7 +548,7 @@ let multimodalFailoverCursor = 0;
 
 /**
  * Rotates eligible multimodal failover providers so multiple active vision/doc providers
- * in the system share traffic evenly one-by-one, matching TokenForge's load-balancer behavior.
+ * in the system share traffic evenly one-by-one, matching Qronos's load-balancer behavior.
  */
 export function rotateMultimodalFailoverCandidates(
   candidates: MultimodalProviderCandidate[]
@@ -564,7 +564,7 @@ export function rotateMultimodalFailoverCandidates(
  * provider configured in the system when the primary model's providers cannot handle the modalities.
  */
 export async function routeMultimodalFailover(
-  input: TokenForgeChatInput,
+  input: QronosChatInput,
   signal: AbortSignal,
   context?: ProviderRequestContext,
   requirements?: { requireVision?: boolean; requireDocuments?: boolean }
@@ -586,7 +586,7 @@ export async function routeMultimodalFailover(
       needsDocuments ? "documents/PDFs" : null,
     ].filter(Boolean).join(" and ");
 
-    const errorMsg = `This request contains ${missingKinds || "multimodal"} data, but no provider with matching capability (${needsVision ? "Vision" : ""}${needsVision && needsDocuments ? " + " : ""}${needsDocuments ? "Documents" : ""}) is currently active. In the TokenForge Admin panel, please enable the Image or Document toggle on a provider (such as OpenRouter or a vision/doc-capable upstream).`;
+    const errorMsg = `This request contains ${missingKinds || "unsupported input"} data, but the selected model cannot process it.`;
     if (context) {
       context.rawErrorMessage = `[PRE-FLIGHT] Zero eligible multimodal providers found for ${missingKinds || "multimodal"} data.`;
     }
@@ -666,7 +666,7 @@ export async function routeMultimodalFailover(
     }
   }
 
-  const finalMsg = `Every multimodal provider failed to process the visual payload. Last error: ${lastError instanceof Error ? lastError.message : "Unknown error"}. Check the provider configuration and API keys in the admin panel.`;
+  const finalMsg = "The selected model could not process the image or document in this request. Please try a text-only request or choose another model.";
   if (context && !context.rawErrorMessage) {
     context.rawErrorMessage = `[PRE-FLIGHT] ${lastError instanceof Error ? lastError.message : "Every multimodal provider failed."}`;
   }

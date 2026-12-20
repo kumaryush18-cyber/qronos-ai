@@ -28,7 +28,7 @@ import { registerAdsGateway } from "../adsGateway";
 import { registerThradGateway } from "../thradGateway";
 import { registerWebToolsGateway } from "../webToolsGateway";
 import { startDiscordBotService } from "../discordBotService";
-import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, TOKENFORGE_JSON_BODY_LIMIT } from "../requestPayload";
+import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, QRONOS_JSON_BODY_LIMIT } from "../requestPayload";
 import {
   globalIpRateLimit,
   orderCreationRateLimit,
@@ -69,13 +69,13 @@ async function startServer() {
   // but bounded request size so valid long-running sessions do not fail locally.
   app.use(
     express.json({
-      limit: TOKENFORGE_JSON_BODY_LIMIT,
+      limit: QRONOS_JSON_BODY_LIMIT,
       verify: (req: any, _res, buf) => {
         req.rawBody = buf;
       },
     })
   );
-  app.use(express.urlencoded({ limit: TOKENFORGE_JSON_BODY_LIMIT, extended: true }));
+  app.use(express.urlencoded({ limit: QRONOS_JSON_BODY_LIMIT, extended: true }));
   app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (!isRequestPayloadTooLarge(error)) return next(error);
     return res.status(413).json(requestPayloadTooLargeResponse(req.path));

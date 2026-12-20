@@ -48,7 +48,8 @@ describe("Discord Verification & Multi-Account Prevention", () => {
     expect(isMember).toBe(false);
   });
 
-  it("reports found: false when attempting to bypass verification for a non-existent email", async () => {
+  const hasDb = Boolean(process.env.DATABASE_URL || process.env.CUSTOM_DATABASE_URL);
+  it.skipIf(!hasDb)("reports found: false when attempting to bypass verification for a non-existent email", async () => {
     const result = await bypassDiscordVerificationByEmail("non-existent-user-999999@randomdomain.test");
     expect(result.found).toBe(false);
   });

@@ -269,7 +269,7 @@ function DashboardLayoutContent({
             ) : (
               <button
                 type="button"
-                onClick={openDiscordVerifyModal}
+                onClick={() => openDiscordVerifyModal()}
                 className="inline-block shrink-0 cursor-pointer focus:outline-none"
               >
                 <StarButton

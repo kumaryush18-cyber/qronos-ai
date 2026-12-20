@@ -137,7 +137,7 @@ export const globalIpRateLimit = rateLimit({
 /**
  * 6. Per-Account / Per-User Rate Limiter
  * Critical defense: Even if an attacker rotates their IP via proxies or VPNs,
- * any requests authenticated with their TokenForge account or API key will be
+ * any requests authenticated with their Qronos account or API key will be
  * throttled per user account (default 60 requests/minute).
  */
 interface AccountRateState {

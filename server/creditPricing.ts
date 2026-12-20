@@ -1,15 +1,15 @@
-import { TOKENFORGE_MODEL_CATALOGUE, type TokenForgeModelId } from "./modelCatalogue";
+import { QRONOS_MODEL_CATALOGUE, type QronosModelId } from "./modelCatalogue";
 
 export const NANODOLLARS_PER_DOLLAR = 1_000_000_000;
 export const INTRODUCTORY_CREDIT_NANOS = 0;
 export const DAILY_CHECKIN_CREDIT_NANOS = 0;
 export const DEFAULT_MAX_OUTPUT_TOKENS_FOR_CREDIT = 1_024;
-export const TOKENFORGE_PLATFORM_CHARGE_MULTIPLIER = 2.0;
+export const QRONOS_PLATFORM_CHARGE_MULTIPLIER = 2.0;
 /**
  * Display baseline for "tokens processed": tracks real cumulative tokens processed on the platform.
  */
-export const TOKENFORGE_TOKEN_BASELINE = 0;
-export const TOKENFORGE_TOKEN_HISTORICAL = 0;
+export const QRONOS_TOKEN_BASELINE = 0;
+export const QRONOS_TOKEN_HISTORICAL = 0;
 
 function platformCreditRate(modelId: string, upstreamUsdPerMillion: number) {
   if (
@@ -21,10 +21,10 @@ function platformCreditRate(modelId: string, upstreamUsdPerMillion: number) {
   ) {
     return Number(upstreamUsdPerMillion.toFixed(6));
   }
-  return Number((upstreamUsdPerMillion * TOKENFORGE_PLATFORM_CHARGE_MULTIPLIER).toFixed(6));
+  return Number((upstreamUsdPerMillion * QRONOS_PLATFORM_CHARGE_MULTIPLIER).toFixed(6));
 }
 
-export type CreditPricedModel = TokenForgeModelId;
+export type CreditPricedModel = QronosModelId;
 export type PricingTier = "payg" | "bundle";
 
 export type DynamicModelPricingOverride = {
@@ -108,14 +108,14 @@ export function getActivePricingOverrides(tier: PricingTier = "bundle"): Record<
 export const PAYG_DISCOUNT_PERCENT = 60; // 60% off standard rates
 export const PAYG_RATE_MULTIPLIER = 0.40; // 40% of standard rate (60% discount)
 
-export const TOKENFORGE_PAYG_PRICING: Record<CreditPricedModel, {
+export const QRONOS_PAYG_PRICING: Record<CreditPricedModel, {
   inputNanosPerToken: number;
   outputNanosPerToken: number;
   upstreamInputUsdPerMillion: number;
   upstreamOutputUsdPerMillion: number;
   inputUsdPerMillion: number;
   outputUsdPerMillion: number;
-}> = Object.fromEntries(TOKENFORGE_MODEL_CATALOGUE.map(model => {
+}> = Object.fromEntries(QRONOS_MODEL_CATALOGUE.map(model => {
   // PAYG model discount: 60% off published rates
   const inputRate = Number((model.inputUsdPerMillion * PAYG_RATE_MULTIPLIER).toFixed(6));
   const outputRate = Number((model.outputUsdPerMillion * PAYG_RATE_MULTIPLIER).toFixed(6));
@@ -136,14 +136,14 @@ export const TOKENFORGE_PAYG_PRICING: Record<CreditPricedModel, {
   outputUsdPerMillion: number;
 }>;
 
-export const TOKENFORGE_CREDIT_PRICING: Record<CreditPricedModel, {
+export const QRONOS_CREDIT_PRICING: Record<CreditPricedModel, {
   inputNanosPerToken: number;
   outputNanosPerToken: number;
   upstreamInputUsdPerMillion: number;
   upstreamOutputUsdPerMillion: number;
   inputUsdPerMillion: number;
   outputUsdPerMillion: number;
-}> = Object.fromEntries(TOKENFORGE_MODEL_CATALOGUE.map(model => {
+}> = Object.fromEntries(QRONOS_MODEL_CATALOGUE.map(model => {
   const inputRate = platformCreditRate(model.id, model.inputUsdPerMillion);
   const outputRate = platformCreditRate(model.id, model.outputUsdPerMillion);
   return [model.id, {
@@ -188,8 +188,8 @@ export function getEffectiveModelPricing(modelId: string, tier: PricingTier = "b
   }
 
   const defaultPricing = tier === "payg"
-    ? TOKENFORGE_PAYG_PRICING[modelId as CreditPricedModel]
-    : TOKENFORGE_CREDIT_PRICING[modelId as CreditPricedModel];
+    ? QRONOS_PAYG_PRICING[modelId as CreditPricedModel]
+    : QRONOS_CREDIT_PRICING[modelId as CreditPricedModel];
 
   if (defaultPricing) {
     return {
@@ -212,11 +212,11 @@ export function getEffectiveModelPricing(modelId: string, tier: PricingTier = "b
 }
 
 export function getAllEffectiveModelPricingSync(tier: PricingTier = "bundle") {
-  return TOKENFORGE_MODEL_CATALOGUE.map(model => {
+  return QRONOS_MODEL_CATALOGUE.map(model => {
     const effective = getEffectiveModelPricing(model.id, tier);
     const defaultPricing = tier === "payg"
-      ? TOKENFORGE_PAYG_PRICING[model.id as CreditPricedModel]
-      : TOKENFORGE_CREDIT_PRICING[model.id as CreditPricedModel];
+      ? QRONOS_PAYG_PRICING[model.id as CreditPricedModel]
+      : QRONOS_CREDIT_PRICING[model.id as CreditPricedModel];
     return {
       id: model.id,
       displayName: model.displayName,

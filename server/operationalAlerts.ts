@@ -4,9 +4,9 @@ import { notifyOwner } from "./_core/notification";
 export type AlertKind = "quota_exceeded" | "rate_circuit" | "suspicious_usage";
 
 const alertCopy: Record<AlertKind, { title: string; description: string }> = {
-  quota_exceeded: { title: "TokenForge quota reached", description: "A TokenForge account reached its daily allowance." },
-  rate_circuit: { title: "TokenForge rate-limit circuit", description: "A TokenForge account or source IP triggered the rate-limit circuit breaker." },
-  suspicious_usage: { title: "TokenForge suspicious usage flag", description: "A TokenForge account was marked for review after repeated rate-limit behavior." },
+  quota_exceeded: { title: "Qronos quota reached", description: "A Qronos account reached its daily allowance." },
+  rate_circuit: { title: "Qronos rate-limit circuit", description: "A Qronos account or source IP triggered the rate-limit circuit breaker." },
+  suspicious_usage: { title: "Qronos suspicious usage flag", description: "A Qronos account was marked for review after repeated rate-limit behavior." },
 };
 
 export async function raiseOperationalAlert(kind: AlertKind, input: { userId: number; requestId: string; reason: string }) {

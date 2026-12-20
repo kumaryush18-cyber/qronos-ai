@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { apiKeys, users } from "../drizzle/schema";
 import { deleteAccountPermanently, DISCORD_UNVERIFIED_CLEANUP_NOTICE_KIND, findActiveApiKey, hashApiKey, publicApiKey, settleReservedCredit, utcUsageDate } from "./db";
-import { TOKENFORGE_CATALOGUE, tokenForgeErrorBody, tokenForgeRateHeaders } from "./openaiGateway";
+import { QRONOS_CATALOGUE, qronosErrorBody, qronosRateHeaders } from "./openaiGateway";
 
-describe("TokenForge credential and gateway safeguards", () => {
+describe("Qronos credential and gateway safeguards", () => {
   it("creates a deterministic one-way API key hash without retaining the plaintext", () => {
     const secret = "tf_live_unit_test_secret";
     const hash = hashApiKey(secret);
@@ -99,16 +99,16 @@ describe("TokenForge credential and gateway safeguards", () => {
   });
 
   it("exposes the text-chat catalogue without modality-specific models or duplicate identifiers", () => {
-    const ids = TOKENFORGE_CATALOGUE.map(model => model.id);
+    const ids = QRONOS_CATALOGUE.map(model => model.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(expect.arrayContaining(["glm-5.3", "glm-5.2", "grok-4.5", "deepseek-v4-flash", "deepseek-v4-pro", "claude-opus-5", "qwen3.8-27b", "qwen3.8-max", "claude-fable-5.1", "kimi-k3", "qwen3.7-max", "claude-sonnet-4.5", "gpt-5"]));
+    expect(ids).toEqual(expect.arrayContaining(["claude-opus-5.5", "claude-sonnet-5.5", "claude-haiku-5.5", "gpt-6-sol", "gpt-6-luna", "gpt-6-astra", "gemini-4-argon", "glm-5.3", "glm-5.3-flash", "deepseek-v4.1-flash-latest", "deepseek-v4-pro", "claude-opus-5", "qwen3.8-max", "claude-fable-5.1", "kimi-k3", "mercury-3"]));
     expect(ids).not.toEqual(expect.arrayContaining(["glm-5", "minimax-m2-5", "flux", "whisper", "gemini-embedding", "qwen3-tts", "gpt-4o", "o3", "mistral-large-3", "gemini-2.5-flash"]));
   });
 
   it("formats quota and rate-limit responses with a compatible error object and headers", () => {
-    expect(tokenForgeErrorBody(429, "Quota reached", "quota_exceeded")).toEqual({ error: { message: "Quota reached", type: "rate_limit_error", param: null, code: "quota_exceeded" } });
-    expect(tokenForgeErrorBody(503, "The requested model is temporarily unavailable.", "model_unavailable")).toEqual({ error: { message: "The requested model is temporarily unavailable.", type: "server_error", param: null, code: "model_unavailable" } });
-    const headers = tokenForgeRateHeaders(100, -1);
+    expect(qronosErrorBody(429, "Quota reached", "quota_exceeded")).toEqual({ error: { message: "Quota reached", type: "rate_limit_error", param: null, code: "quota_exceeded" } });
+    expect(qronosErrorBody(503, "The requested model is temporarily unavailable.", "model_unavailable")).toEqual({ error: { message: "The requested model is temporarily unavailable.", type: "server_error", param: null, code: "model_unavailable" } });
+    const headers = qronosRateHeaders(100, -1);
     expect(headers["x-ratelimit-limit"]).toBe(100);
     expect(headers["x-ratelimit-remaining"]).toBe(0);
     expect(headers["x-ratelimit-reset"]).toBeGreaterThan(Math.floor(Date.now() / 1000));

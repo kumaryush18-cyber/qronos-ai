@@ -6,7 +6,7 @@ import type { AuthenticatedUser } from "./_core/sdk";
 vi.mock("./db", () => ({
   DiscordUnverifiedAccountDeletedError: class DiscordUnverifiedAccountDeletedError extends Error {
     constructor() {
-      super("Your previous account was not verified by Discord, so it was deleted by an administrator. You can create a new TokenForge account with this email.");
+      super("Your previous account was not verified by Discord and was removed. You can create a new Qronos account with this email.");
       this.name = "DiscordUnverifiedAccountDeletedError";
     }
   },
@@ -113,7 +113,7 @@ const localUser: User = {
   id: 42,
   openId: "tf_local_test-user",
   email: "dev@gmail.com",
-  name: "TokenForge Developer",
+  name: "Qronos Developer",
   loginMethod: "password",
   role: "user",
   createdAt: new Date("2026-08-14T00:00:00.000Z"),
@@ -159,7 +159,7 @@ beforeEach(() => {
   vi.mocked(deleteDiscordUnverifiedAccounts).mockResolvedValue({ deletedCount: 3 });
   vi.mocked(getAuthSessionVersion).mockResolvedValue(4);
   vi.mocked(resetDiscordVerification).mockResolvedValue({ reset: true });
-  vi.mocked(getOrCreateAdminSessionPrincipal).mockResolvedValue({ ...localUser, id: 7, openId: "tf_internal_admin_control_plane", name: "TokenForge Administrator", email: null, loginMethod: "admin_passcode" });
+  vi.mocked(getOrCreateAdminSessionPrincipal).mockResolvedValue({ ...localUser, id: 7, openId: "tf_internal_admin_control_plane", name: "Qronos Administrator", email: null, loginMethod: "admin_passcode" });
   vi.mocked(verifyAdminPasscode).mockReturnValue(false);
 });
 
@@ -194,11 +194,11 @@ describe("GitHub-only authentication and developer protections", () => {
     vi.mocked(verifyAdminPasscode).mockReturnValue(true);
     const caller = appRouter.createCaller(makeContext().ctx);
 
-    await expect(caller.admin.unlock({ passcode: "8649" })).resolves.toEqual({ unlocked: true, alreadyAdmin: false, sessionVersion: 4, token: expect.any(String) });
+    await expect(caller.admin.unlock({ passcode: "8649" })).resolves.toEqual({ unlocked: true, alreadyAdmin: false, sessionVersion: 4 });
     expect(clearLegacyAdministratorRoles).toHaveBeenCalledOnce();
     expect(getAuthSessionVersion).toHaveBeenCalled();
     expect(getOrCreateAdminSessionPrincipal).toHaveBeenCalledOnce();
-    expect(clearFailedPasswordLogin).toHaveBeenCalledWith(expect.stringMatching(/^admin-unlock-ip-[a-f0-9]{64}@tokenforge\.internal$/));
+    expect(clearFailedPasswordLogin).toHaveBeenCalledWith(expect.stringMatching(/^admin-unlock-ip-[a-f0-9]{64}@qronos\.internal$/));
     expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: 7, action: "admin.passcode.unlocked", entityType: "administrator_session", metadata: { entry: "passcode_only" } }));
   });
 
@@ -206,7 +206,7 @@ describe("GitHub-only authentication and developer protections", () => {
     const caller = appRouter.createCaller(makeContext().ctx);
 
     await expect(caller.admin.unlock({ passcode: "0000" })).rejects.toMatchObject({ code: "UNAUTHORIZED", message: "Incorrect administrator passcode" });
-    expect(recordFailedPasswordLogin).toHaveBeenCalledWith(expect.stringMatching(/^admin-unlock-ip-[a-f0-9]{64}@tokenforge\.internal$/));
+    expect(recordFailedPasswordLogin).toHaveBeenCalledWith(expect.stringMatching(/^admin-unlock-ip-[a-f0-9]{64}@qronos\.internal$/));
     expect(getAuthSessionVersion).not.toHaveBeenCalled();
   });
 
@@ -234,7 +234,7 @@ describe("GitHub-only authentication and developer protections", () => {
 
   it("returns and dismisses Giveaway notices only for the signed-in verified recipient", async () => {
     const verified = { ...localUser, discordVerifiedAt: new Date("2026-08-16T00:00:00.000Z") };
-    const notice = { id: 88, giveawayId: "gift123", amountNanos: 20_000_000_000, announcementNote: "Thank you for building with TokenForge.", createdAt: new Date("2026-08-17T12:00:00.000Z") };
+    const notice = { id: 88, giveawayId: "gift123", amountNanos: 20_000_000_000, announcementNote: "Thank you for building with Qronos.", createdAt: new Date("2026-08-17T12:00:00.000Z") };
     vi.mocked(listUnreadCreditGiveawayNotifications).mockResolvedValue([notice]);
 
     await expect(appRouter.createCaller(makeContext(localUser).ctx).developer.unreadGiveawayNotifications()).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -278,7 +278,7 @@ describe("GitHub-only authentication and developer protections", () => {
       source: "playground" as const,
       stream: false,
       status: "completed",
-      modelId: "glm-5.2" as const,
+      modelId: "glm-5.3" as const,
       inputTokens: 120,
       outputTokens: 80,
       totalTokens: 200,
@@ -289,7 +289,7 @@ describe("GitHub-only authentication and developer protections", () => {
     const { ctx } = makeContext({ ...localUser, discordVerifiedAt: new Date("2026-08-16T00:00:00.000Z") });
 
     await expect(appRouter.createCaller(ctx).developer.usageLogs({
-      modelId: "glm-5.2",
+      modelId: "glm-5.3",
       source: "playground",
       from: "2026-08-14T00:00:00.000Z",
       to: "2026-08-14T23:59:59.999Z",
@@ -297,7 +297,7 @@ describe("GitHub-only authentication and developer protections", () => {
     })).resolves.toEqual([log]);
     expect(getUsageLogs).toHaveBeenCalledWith({
       userId: localUser.id,
-      modelId: "glm-5.2",
+      modelId: "glm-5.3",
       source: "playground",
       from: new Date("2026-08-14T00:00:00.000Z"),
       to: new Date("2026-08-14T23:59:59.999Z"),
@@ -348,17 +348,17 @@ describe("protected administrator account directory", () => {
     await expect(appRouter.createCaller(makeContext(localUser).ctx).admin.addAccountCredit({ userId: 55, amountUsd: 50 })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(appRouter.createCaller(makeContext(admin).ctx).admin.addAccountCredit({ userId: admin.id, amountUsd: 50 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(appRouter.createCaller(makeContext(admin).ctx).admin.addAccountCredit({ userId: 55, amountUsd: 50 })).resolves.toEqual({ amountNanos: 50_000_000_000, balanceNanos: 60_000_000_000 });
-    expect(grantAdminAccountCredit).toHaveBeenCalledWith({ actorUserId: 1, userId: 55, amountNanos: 50_000_000_000 });
-    expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: 1, targetUserId: 55, action: "account.credit_granted", entityType: "account", entityId: "55", metadata: { amountNanos: 50_000_000_000 } }));
+    expect(grantAdminAccountCredit).toHaveBeenCalledWith({ actorUserId: 1, userId: 55, amountNanos: 50_000_000_000, amountTokens: undefined, balanceType: "payg" });
+    expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: 1, targetUserId: 55, action: "account.payg_balance_granted", entityType: "account", entityId: "55", metadata: expect.objectContaining({ amountNanos: 50_000_000_000 }) }));
   });
 
   it("credits only the reviewed Discord-verified recipient set from a passcode-issued administrator session and records one aggregate audit event", async () => {
     const admin = { ...localUser, id: 1, isAdminSession: true };
-    const input = { amountUsd: 5, announcementNote: "Thank you for verifying your TokenForge Discord membership.", expectedRecipientCount: 2, confirmation: "GIVE $5.00 TO 2 VERIFIED ACCOUNTS" };
+    const input = { amountUsd: 5, announcementNote: "Thank you for verifying your Qronos Discord membership.", expectedRecipientCount: 2, confirmation: "GIVE $5.00 TO 2 VERIFIED ACCOUNTS" };
 
     await expect(appRouter.createCaller(makeContext(localUser).ctx).admin.giveDiscordVerifiedAccountsCredit(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(appRouter.createCaller(makeContext(admin).ctx).admin.giveDiscordVerifiedAccountsCredit(input)).resolves.toEqual({ applied: true, recipientCount: 2, amountNanos: 5_000_000_000, totalAmountNanos: 10_000_000_000 });
-    expect(grantDiscordVerifiedAccountGiveaway).toHaveBeenCalledWith({ actorUserId: 1, amountNanos: 5_000_000_000, announcementNote: "Thank you for verifying your TokenForge Discord membership.", expectedRecipientCount: 2 });
+    expect(grantDiscordVerifiedAccountGiveaway).toHaveBeenCalledWith({ actorUserId: 1, amountNanos: 5_000_000_000, announcementNote: "Thank you for verifying your Qronos Discord membership.", expectedRecipientCount: 2 });
     expect(writeAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: 1, action: "account.discord_verified.giveaway_credited", entityType: "credit_giveaway", entityId: "discord_verified", metadata: { amountNanos: 5_000_000_000, recipientCount: 2, totalAmountNanos: 10_000_000_000, hasAnnouncementNote: true } }));
   });
 

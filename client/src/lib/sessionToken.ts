@@ -19,11 +19,9 @@ export function getStoredSessionToken(): string | null {
 
 export function clearStoredSession(): void {
   try {
-    localStorage.removeItem("tokenforge_session_token");
     localStorage.removeItem("qronos_session_token");
     localStorage.removeItem("manus-cookie");
     localStorage.removeItem("manus-runtime-user-info");
-    sessionStorage.removeItem("tokenforge_session_token");
     sessionStorage.removeItem("qronos_session_token");
     sessionStorage.removeItem("manus-cookie");
   } catch {

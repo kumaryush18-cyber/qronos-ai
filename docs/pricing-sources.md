@@ -1,8 +1,8 @@
-# TokenForge model-credit pricing basis
+# Qronos model-credit pricing basis
 
-Verified on 2026-08-14 (UTC). TokenForge will display charges as an internal, non-withdrawable promotional credit balance. The calculation excludes cached-input, long-context, tool, image, priority, and provider-reseller charges because the current TokenForge gateway receives only standard input and output token counts from its selected upstream route.
+Verified on 2026-08-14 (UTC). Qronos will display charges as an internal, non-withdrawable promotional credit balance. The calculation excludes cached-input, long-context, tool, image, priority, and provider-reseller charges because the current Qronos gateway receives only standard input and output token counts from its selected upstream route.
 
-| TokenForge model | Standard input rate | Standard output rate | Source |
+| Qronos model | Standard input rate | Standard output rate | Source |
 | --- | ---: | ---: | --- |
 | GLM-5.2 | $1.40 per 1M tokens | $4.40 per 1M tokens | [Z.AI developer pricing](https://docs.z.ai/guides/overview/pricing) |
 | Grok 4.5 | $2.00 per 1M tokens | $6.00 per 1M tokens | [xAI Grok 4.5 launch](https://x.ai/news/grok-4-5), [xAI developer pricing](https://docs.x.ai/developers/pricing) |

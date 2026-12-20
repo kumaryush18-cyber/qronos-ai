@@ -11,16 +11,16 @@ import {
 } from "./db";
 import { accountControls, apiKeys, creditAccounts, creditLedger, usageEvents, users } from "../drizzle/schema";
 
-const nativeProbeIt = process.env.RUN_TOKENFORGE_CLAUDE_OPUS5_NATIVE_PROBE === "true" ? it : it.skip;
+const nativeProbeIt = process.env.RUN_QRONOS_CLAUDE_OPUS5_NATIVE_PROBE === "true" ? it : it.skip;
 const probeOpenId = `tf_probe_opus5_native_${randomUUID().replace(/-/g, "")}`;
-const probePrompt = process.env.TOKENFORGE_CLAUDE_OPUS5_PROBE_PROMPT ?? "Reply with exactly OK.";
-const assertPublicIdentity = process.env.TOKENFORGE_CLAUDE_OPUS5_ASSERT_PUBLIC_IDENTITY === "true";
+const probePrompt = process.env.QRONOS_CLAUDE_OPUS5_PROBE_PROMPT ?? "Reply with exactly OK.";
+const assertPublicIdentity = process.env.QRONOS_CLAUDE_OPUS5_ASSERT_PUBLIC_IDENTITY === "true";
 let probeUserId: number | null = null;
 
 async function cleanupProbe() {
   if (probeUserId === null) return;
   const db = await getDb();
-  if (!db) throw new Error("TokenForge database is unavailable during probe cleanup");
+  if (!db) throw new Error("Qronos database is unavailable during probe cleanup");
   await db.delete(apiKeys).where(eq(apiKeys.userId, probeUserId));
   await db.delete(usageEvents).where(eq(usageEvents.userId, probeUserId));
   await db.delete(creditLedger).where(eq(creditLedger.userId, probeUserId));
@@ -34,7 +34,7 @@ afterEach(async () => {
   await cleanupProbe();
 });
 
-describe("TokenForge Claude Opus 5 Anthropic Messages compatibility", () => {
+describe("Qronos Claude Opus 5 Anthropic Messages compatibility", () => {
   nativeProbeIt("translates a Claude Code-style request through the configured compatible Chat Completions route", async () => {
     await upsertUser({
       openId: probeOpenId,
@@ -50,7 +50,7 @@ describe("TokenForge Claude Opus 5 Anthropic Messages compatibility", () => {
     await ensureAccountControl(probeUserId);
     await ensureCreditAccount(probeUserId);
     const temporaryKey = await createApiKey(probeUserId, "ephemeral-claude-opus5-native-probe");
-    const baseUrl = (process.env.TOKENFORGE_MESSAGES_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+    const baseUrl = (process.env.QRONOS_MESSAGES_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
     const response = await fetch(`${baseUrl}/v1/messages`, {
       method: "POST",
       headers: {
@@ -78,7 +78,7 @@ describe("TokenForge Claude Opus 5 Anthropic Messages compatibility", () => {
         .map(block => block.text)
         .join("\n")
       : null;
-    console.info("[TokenForge translated Claude Opus 5 Messages probe]", {
+    console.info("[Qronos translated Claude Opus 5 Messages probe]", {
       status: response.status,
       endpointAcceptedRequest: response.ok,
       responseType: payload?.type,
@@ -87,11 +87,11 @@ describe("TokenForge Claude Opus 5 Anthropic Messages compatibility", () => {
       hasContent: Array.isArray(payload?.content),
       publicText: publicText?.slice(0, 1_000) ?? null,
     });
-    expect(response.ok, `TokenForge /v1/messages rejected the native Claude Opus 5 probe with HTTP ${response.status}: ${JSON.stringify(payload)}`).toBe(true);
+    expect(response.ok, `Qronos /v1/messages rejected the native Claude Opus 5 probe with HTTP ${response.status}: ${JSON.stringify(payload)}`).toBe(true);
     expect(payload).toMatchObject({ type: "message", model: "claude-opus-5" });
     expect(Array.isArray(payload?.content)).toBe(true);
     if (assertPublicIdentity) {
-      expect(publicText).toContain("Claude Opus 5, available through TokenForge");
+      expect(publicText).toContain("Claude Opus 5, available through Qronos");
       expect(publicText).not.toMatch(/nemotron|lightning/i);
     }
   }, 120_000);

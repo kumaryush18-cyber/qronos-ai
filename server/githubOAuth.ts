@@ -480,7 +480,6 @@ export function registerGitHubOAuthRoutes(app: Express) {
       logGitHubOAuth("Authentication Successful", {
         userId: result.user.id,
         email: result.user.email,
-        isNewUser: result.kind === "created",
       });
 
       res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'");

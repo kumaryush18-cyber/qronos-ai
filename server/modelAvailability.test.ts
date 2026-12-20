@@ -10,11 +10,11 @@ describe("model availability snapshot", () => {
       { modelId: "glm-5.2", enabled: false, providerEnabled: true },
       { modelId: "claude-haiku-4.5", enabled: true, providerEnabled: null },
     ])).toEqual([
-      { modelId: "kimi-k3", available: true },
-      { modelId: "qwen3.7-max", available: false },
-      { modelId: "qwen3.8-max", available: true },
-      { modelId: "glm-5.2", available: false },
-      { modelId: "claude-haiku-4.5", available: false },
+      { modelId: "kimi-k3", available: true, minTier: "free", isPayg: false, isBundle: true, isTokenPlan: false },
+      { modelId: "qwen3.7-max", available: false, minTier: "free", isPayg: false, isBundle: true, isTokenPlan: false },
+      { modelId: "qwen3.8-max", available: true, minTier: "free", isPayg: false, isBundle: true, isTokenPlan: false },
+      { modelId: "glm-5.2", available: false, minTier: "free", isPayg: false, isBundle: true, isTokenPlan: false },
+      { modelId: "claude-haiku-4.5", available: false, minTier: "free", isPayg: false, isBundle: true, isTokenPlan: false },
     ]);
   });
 });

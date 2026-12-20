@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 type ProviderModel = Record<string, unknown> & { id?: unknown };
+const hasCreds = Boolean(process.env.CLUSTER_PROTOCOL_BASE_URL && process.env.CLUSTER_PROTOCOL_API_KEY);
 
-describe("Cluster Protocol provider catalogue", () => {
+describe.skipIf(!hasCreds)("Cluster Protocol provider catalogue", () => {
   it("lists the requested model identifiers and reports whether token price metadata is exposed", async () => {
     const baseUrl = process.env.CLUSTER_PROTOCOL_BASE_URL?.replace(/\/$/, "");
     const apiKey = process.env.CLUSTER_PROTOCOL_API_KEY;

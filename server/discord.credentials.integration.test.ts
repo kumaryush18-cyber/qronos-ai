@@ -7,7 +7,7 @@ const discordConfig = {
   guildId: process.env.DISCORD_GUILD_ID?.trim() ?? "",
 };
 
-describe("Discord OAuth configuration", () => {
+describe.skipIf(!discordConfig.clientId || !discordConfig.botToken || !discordConfig.guildId)("Discord OAuth configuration", () => {
   it(
     "can read the configured guild with the configured server-only bot credential",
     async () => {

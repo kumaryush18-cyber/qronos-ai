@@ -3,9 +3,9 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	QRONOS_PUBLIC_ORIGIN,
-	TOKENFORGE_AFFILIATE_CODE_LENGTH,
-	TOKENFORGE_REFERRAL_REWARD_NANOS,
-	TOKENFORGE_REFERRAL_REWARD_USD,
+	QRONOS_AFFILIATE_CODE_LENGTH,
+	QRONOS_REFERRAL_REWARD_NANOS,
+	QRONOS_REFERRAL_REWARD_USD,
 	SPECIAL_REFERRAL_CAMPAIGN_CODE,
 	buildReferralInviteUrl,
 	buildSpecialReferralCampaignUrl,
@@ -24,12 +24,12 @@ const schemaSource = readFileSync(path.resolve(import.meta.dirname, "../drizzle/
 const dashboardSource = readFileSync(path.resolve(import.meta.dirname, "../client/src/pages/DeveloperDashboard.tsx"), "utf8");
 const discordSource = readFileSync(path.resolve(import.meta.dirname, "./discordOAuth.ts"), "utf8");
 
-describe("TokenForge referrals", () => {
+describe("Qronos referrals", () => {
   it("uses the canonical hosted affiliate URL and 25% recharge commission for each eligible account", () => {
     expect(QRONOS_PUBLIC_ORIGIN).toBeTruthy();
-    expect(TOKENFORGE_REFERRAL_REWARD_USD).toBe(0);
-    expect(TOKENFORGE_REFERRAL_REWARD_NANOS).toBe(0);
-    expect(TOKENFORGE_AFFILIATE_CODE_LENGTH).toBe(4);
+    expect(QRONOS_REFERRAL_REWARD_USD).toBe(0);
+    expect(QRONOS_REFERRAL_REWARD_NANOS).toBe(0);
+    expect(QRONOS_AFFILIATE_CODE_LENGTH).toBe(4);
     expect(buildReferralInviteUrl("a7xp")).toContain("/sign-up?aff=a7xp");
   });
 

@@ -9,7 +9,9 @@ import {
 } from "./universalModelProviders";
 import { recordManagedProviderKeyOutcome } from "./db";
 
-describe("Universal Model Providers & Credential Observability", () => {
+const hasDb = Boolean(process.env.DATABASE_URL || process.env.CUSTOM_DATABASE_URL);
+
+describe.skipIf(!hasDb)("Universal Model Providers & Credential Observability", () => {
   it("generates default runtime config for any model ID", async () => {
     const config = await getUniversalModelRuntimeConfig("custom-test-model-v1");
     expect(config.modelId).toBe("custom-test-model-v1");

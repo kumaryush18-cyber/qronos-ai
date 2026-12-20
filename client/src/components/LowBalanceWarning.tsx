@@ -107,7 +107,7 @@ export function LowBalanceWarning({
   };
 
   const openTopup = (rail: "card" | "upi" | "crypto" = "upi") => {
-    setSelectedRail(rail);
+    setSelectedRail(rail === "crypto" ? "crypto" : "upi");
     setCheckoutOpen(true);
   };
 

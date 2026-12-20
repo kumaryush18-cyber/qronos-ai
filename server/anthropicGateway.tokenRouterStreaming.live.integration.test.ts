@@ -11,14 +11,14 @@ import {
 } from "./db";
 import { accountControls, apiKeys, creditAccounts, creditLedger, usageEvents, users } from "../drizzle/schema";
 
-const streamingProbeIt = process.env.RUN_TOKENFORGE_CLAUDE_TOKENROUTER_STREAM_PROBE === "true" ? it : it.skip;
+const streamingProbeIt = process.env.RUN_QRONOS_CLAUDE_TOKENROUTER_STREAM_PROBE === "true" ? it : it.skip;
 const probeOpenId = `tf_probe_tokenrouter_stream_${randomUUID().replace(/-/g, "")}`;
 let probeUserId: number | null = null;
 
 async function cleanupProbe() {
   if (probeUserId === null) return;
   const db = await getDb();
-  if (!db) throw new Error("TokenForge database is unavailable during probe cleanup");
+  if (!db) throw new Error("Qronos database is unavailable during probe cleanup");
   await db.delete(apiKeys).where(eq(apiKeys.userId, probeUserId));
   await db.delete(usageEvents).where(eq(usageEvents.userId, probeUserId));
   await db.delete(creditLedger).where(eq(creditLedger.userId, probeUserId));
@@ -32,7 +32,7 @@ afterEach(async () => {
   await cleanupProbe();
 });
 
-describe("TokenForge TokenRouter Claude Anthropic streaming compatibility", () => {
+describe("Qronos TokenRouter Claude Anthropic streaming compatibility", () => {
   streamingProbeIt("emits complete Anthropic SSE sequences for Claude Fable 5.1 and Claude Opus 5", async () => {
     await upsertUser({
       openId: probeOpenId,
@@ -48,7 +48,7 @@ describe("TokenForge TokenRouter Claude Anthropic streaming compatibility", () =
     await ensureAccountControl(probeUserId);
     await ensureCreditAccount(probeUserId);
     const temporaryKey = await createApiKey(probeUserId, "ephemeral-tokenrouter-stream-probe");
-    const baseUrl = (process.env.TOKENFORGE_MESSAGES_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+    const baseUrl = (process.env.QRONOS_MESSAGES_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
     for (const model of ["claude-fable-5.1", "claude-opus-5"] as const) {
       const response = await fetch(`${baseUrl}/v1/messages`, {
@@ -69,7 +69,7 @@ describe("TokenForge TokenRouter Claude Anthropic streaming compatibility", () =
       });
 
       const stream = await response.text();
-      console.info("[TokenForge TokenRouter Claude Messages streaming probe]", {
+      console.info("[Qronos TokenRouter Claude Messages streaming probe]", {
         model,
         status: response.status,
         endpointAcceptedRequest: response.ok,

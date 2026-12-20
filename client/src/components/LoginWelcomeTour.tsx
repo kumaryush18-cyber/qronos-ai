@@ -17,7 +17,7 @@ export function loginWelcomeSessionMarker(user: LoginWelcomeUser) {
 
 export const LOGIN_WELCOME_TOUR_STEPS = [
   { title: "GLM 5.3 is available." },
-  { title: "Join the TokenForge Discord." },
+  { title: "Join the Qronos Discord." },
 ];
 
 export function shouldShowLoginWelcomeTour(marker: string, completedMarker: string | null) {

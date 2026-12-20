@@ -5,9 +5,9 @@ describe("GitHub OAuth flow primitives", () => {
   it("creates a PKCE authorization request without exposing a client secret", () => {
     const authorizationUrl = buildGitHubAuthorizationUrl({
       clientId: "client-id",
-      redirectUri: "https://tokenforge.ai.studio/api/auth/github/callback",
+      redirectUri: "https://qronos.me.studio/api/auth/github/callback",
       state: "csrf-state",
-      verifier: "verifier-for-tokenforge-tests",
+      verifier: "verifier-for-qronos-tests",
     });
     const url = new URL(authorizationUrl);
 
@@ -19,28 +19,28 @@ describe("GitHub OAuth flow primitives", () => {
   });
 
   it("uses the requesting deployment hostname when available", () => {
-    expect(appOrigin({ protocol: "https", hostname: "tokenforge-284248573760.asia-southeast1.run.app" })).toBe(
-      "https://tokenforge-284248573760.asia-southeast1.run.app",
+    expect(appOrigin({ protocol: "https", hostname: "qronos-284248573760.asia-southeast1.run.app" })).toBe(
+      "https://qronos-284248573760.asia-southeast1.run.app",
     );
   });
 
   it("derives the OAuth callback origin from X-Forwarded-Host when a proxy fronts the app", () => {
-    // A Render custom domain (tokenforge.work.gd) puts the app behind a proxy that
+    // A Render custom domain (qronos.work.gd) puts the app behind a proxy that
     // forwards the original Host. The callback must land on the proxy host so the
     // browser still sends the state/verifier cookies it received on that host.
     expect(appOrigin({
       protocol: "https",
-      hostname: "tokenforge-api-0mrs.onrender.com",
-      headers: { "x-forwarded-host": "tokenforge.work.gd", "x-forwarded-proto": "https" },
-    })).toBe("https://tokenforge.work.gd");
+      hostname: "qronos-api-0mrs.onrender.com",
+      headers: { "x-forwarded-host": "qronos.work.gd", "x-forwarded-proto": "https" },
+    })).toBe("https://qronos.work.gd");
   });
 
   it("prefers the first host in a comma-separated X-Forwarded-Host list", () => {
     expect(appOrigin({
       protocol: "https",
       hostname: "internal-upstream",
-      headers: { "x-forwarded-host": "tokenforge.work.gd, tokenforge.work.gd", "x-forwarded-proto": "https" },
-    })).toBe("https://tokenforge.work.gd");
+      headers: { "x-forwarded-host": "qronos.work.gd, qronos.work.gd", "x-forwarded-proto": "https" },
+    })).toBe("https://qronos.work.gd");
   });
 
   it("prefers GitHub's verified primary address and never accepts an unverified address", () => {

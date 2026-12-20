@@ -26,7 +26,7 @@ const DISPOSABLE_EMAIL_DOMAINS = new Set([
 
 export function configuredEmailAllowlist() {
   return new Set(
-    (process.env.TOKENFORGE_EMAIL_ALLOWLIST ?? "")
+    (process.env.QRONOS_EMAIL_ALLOWLIST ?? "")
       .split(",")
       .map(entry => normalizeEmail(entry))
       .filter(Boolean),

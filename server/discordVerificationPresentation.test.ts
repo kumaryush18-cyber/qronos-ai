@@ -8,7 +8,7 @@ const administratorPage = readFileSync(path.resolve(import.meta.dirname, "../cli
 describe("Discord verification and administrator entry presentation", () => {
   it("keeps one clear Discord connect-and-verify action without a redundant invite button", () => {
     expect(verificationPage).toContain("Connect Discord &amp; verify membership");
-    expect(verificationPage).not.toContain("Join TokenForge Discord");
+    expect(verificationPage).not.toContain("Join Qronos Discord");
     expect(verificationPage).not.toContain("ExternalLink");
   });
 

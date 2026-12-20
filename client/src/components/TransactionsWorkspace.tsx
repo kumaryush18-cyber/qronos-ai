@@ -483,7 +483,7 @@ export function TransactionsWorkspace({ adminMode = false }: TransactionsWorkspa
 
     return baseList.filter((order) => {
       // Exclude abandoned PENDING_PAYMENT checkout logs unless explicitly filtered
-      if (order.status === "PENDING_PAYMENT" && upiFilter !== "PENDING_PAYMENT") return false;
+      if ((order.status as string) === "PENDING_PAYMENT" && (upiFilter as string) !== "PENDING_PAYMENT") return false;
       if (upiFilter !== "ALL" && order.status !== upiFilter) return false;
       if (upiSearchQuery.trim()) {
         const q = upiSearchQuery.toLowerCase().trim();

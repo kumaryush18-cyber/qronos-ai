@@ -4,7 +4,7 @@ import { getTokenRouterCredentialPool } from "./tokenRouterCredentials";
 const TOKENROUTER_BASE_URL = process.env.TOKENROUTER_BASE_URL?.replace(/\/$/, "");
 const TOKENROUTER_GLM53_MODEL = process.env.TOKENROUTER_GLM53_MODEL?.trim();
 
-describe("TokenRouter GLM 5.3 model configuration", () => {
+describe.skipIf(!TOKENROUTER_BASE_URL || !TOKENROUTER_GLM53_MODEL)("TokenRouter GLM 5.3 model configuration", () => {
   it("accepts a lightweight completion for the configured server-only upstream model through the available credential pool", async () => {
     expect(TOKENROUTER_BASE_URL).toBeTruthy();
     expect(TOKENROUTER_GLM53_MODEL).toBeTruthy();

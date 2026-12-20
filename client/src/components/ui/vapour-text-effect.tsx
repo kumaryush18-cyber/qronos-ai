@@ -30,6 +30,7 @@ type VaporizeTextCycleProps = {
     fontFamily?: string;
     fontSize?: string;
     fontWeight?: number;
+    fontStyle?: string;
   };
   color?: string;
   spread?: number;

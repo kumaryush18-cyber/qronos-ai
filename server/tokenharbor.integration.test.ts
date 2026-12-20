@@ -16,7 +16,7 @@ describe("TokenHarbor provider credential", () => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "deepseek-v4-flash:free",
+        model: "deepseek-v4.1-flash:free",
         messages: [{ role: "user", content: "Hello!" }],
         stream: false,
       }),

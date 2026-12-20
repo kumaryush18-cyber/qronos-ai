@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-const BAI_REASONING_CONTINUATION_VAULT_CONTEXT = "TokenForge:BaiReasoningContinuationVault:v1";
+const BAI_REASONING_CONTINUATION_VAULT_CONTEXT = "Qronos:BaiReasoningContinuationVault:v1";
 
 export type EncryptedBaiReasoningContinuation = {
   ciphertext: string;
@@ -10,7 +10,7 @@ export type EncryptedBaiReasoningContinuation = {
 
 function encryptionKey() {
   const secret = process.env.JWT_SECRET?.trim();
-  if (!secret) throw new Error("TokenForge b.ai continuation vault is unavailable");
+  if (!secret) throw new Error("Qronos b.ai continuation vault is unavailable");
   return createHash("sha256").update(`${BAI_REASONING_CONTINUATION_VAULT_CONTEXT}\u0000${secret}`).digest();
 }
 

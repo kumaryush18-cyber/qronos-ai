@@ -16,8 +16,8 @@ import {
 import { accountControls, apiKeys, creditAccounts, creditLedger, usageEvents, users } from "../drizzle/schema";
 
 const execFileAsync = promisify(execFile);
-const cliProbeIt = process.env.RUN_TOKENFORGE_CLAUDE_CODE_CLI_PROBE === "true" ? it : it.skip;
-const longHistoryProbeIt = process.env.RUN_TOKENFORGE_CLAUDE_CODE_LONG_HISTORY_PROBE === "true" ? it : it.skip;
+const cliProbeIt = process.env.RUN_QRONOS_CLAUDE_CODE_CLI_PROBE === "true" ? it : it.skip;
+const longHistoryProbeIt = process.env.RUN_QRONOS_CLAUDE_CODE_LONG_HISTORY_PROBE === "true" ? it : it.skip;
 const probeOpenId = `tf_probe_claude_code_cli_${randomUUID().replace(/-/g, "")}`;
 let probeUserId: number | null = null;
 let claudeConfigDir: string | null = null;
@@ -29,7 +29,7 @@ async function cleanupProbe() {
   }
   if (probeUserId === null) return;
   const db = await getDb();
-  if (!db) throw new Error("TokenForge database is unavailable during Claude Code CLI probe cleanup");
+  if (!db) throw new Error("Qronos database is unavailable during Claude Code CLI probe cleanup");
   await db.delete(apiKeys).where(eq(apiKeys.userId, probeUserId));
   await db.delete(usageEvents).where(eq(usageEvents.userId, probeUserId));
   await db.delete(creditLedger).where(eq(creditLedger.userId, probeUserId));
@@ -43,8 +43,8 @@ afterEach(async () => {
   await cleanupProbe();
 });
 
-describe("Claude Code CLI TokenForge gateway compatibility", () => {
-  cliProbeIt("runs Claude Code against the published TokenForge Claude Messages route", async () => {
+describe("Claude Code CLI Qronos gateway compatibility", () => {
+  cliProbeIt("runs Claude Code against the published Qronos Claude Messages route", async () => {
     await upsertUser({
       openId: probeOpenId,
       name: "Ephemeral Claude Code CLI Probe",
@@ -58,13 +58,13 @@ describe("Claude Code CLI TokenForge gateway compatibility", () => {
     await ensureAccountControl(probeUserId);
     await ensureCreditAccount(probeUserId);
     const temporaryKey = await createApiKey(probeUserId, "ephemeral-claude-code-cli-probe");
-    const baseUrl = (process.env.TOKENFORGE_CLAUDE_CODE_PROBE_BASE_URL ?? "https://tokenforge.ai.studio").replace(/\/$/, "");
-    const model = process.env.TOKENFORGE_CLAUDE_CODE_PROBE_MODEL ?? "claude-opus-5";
-    claudeConfigDir = `/tmp/tokenforge-claude-code-${randomUUID()}`;
+    const baseUrl = (process.env.QRONOS_CLAUDE_CODE_PROBE_BASE_URL ?? "https://qronos.me.studio").replace(/\/$/, "");
+    const model = process.env.QRONOS_CLAUDE_CODE_PROBE_MODEL ?? "claude-opus-5";
+    claudeConfigDir = `/tmp/qronos-claude-code-${randomUUID()}`;
 
     const { stdout, stderr } = await execFileAsync(
       "claude",
-      ["-p", "Reply with exactly: TOKENFORGE_CLAUDE_CODE_OK", "--output-format", "json"],
+      ["-p", "Reply with exactly: QRONOS_CLAUDE_CODE_OK", "--output-format", "json"],
       {
         cwd: "/tmp",
         env: {
@@ -83,16 +83,16 @@ describe("Claude Code CLI TokenForge gateway compatibility", () => {
     );
 
     const parsed = JSON.parse(stdout) as { result?: unknown; subtype?: unknown; is_error?: unknown };
-    console.info("[TokenForge actual Claude Code CLI probe]", {
+    console.info("[Qronos actual Claude Code CLI probe]", {
       exitSucceeded: true,
-      hasExpectedResult: typeof parsed.result === "string" && parsed.result.includes("TOKENFORGE_CLAUDE_CODE_OK"),
+      hasExpectedResult: typeof parsed.result === "string" && parsed.result.includes("QRONOS_CLAUDE_CODE_OK"),
       isError: parsed.is_error === true,
       model,
       stderrPresent: stderr.trim().length > 0,
       subtype: parsed.subtype ?? null,
     });
     expect(parsed.is_error).not.toBe(true);
-    expect(parsed.result).toContain("TOKENFORGE_CLAUDE_CODE_OK");
+    expect(parsed.result).toContain("QRONOS_CLAUDE_CODE_OK");
   }, 130_000);
 
   longHistoryProbeIt("accepts a 100-entry Claude Code-shaped history with full-history forwarding", async () => {
@@ -109,15 +109,15 @@ describe("Claude Code CLI TokenForge gateway compatibility", () => {
     await ensureAccountControl(probeUserId);
     await ensureCreditAccount(probeUserId);
     const temporaryKey = await createApiKey(probeUserId, "ephemeral-claude-code-long-history-probe");
-    const baseUrl = (process.env.TOKENFORGE_CLAUDE_CODE_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
-    const model = process.env.TOKENFORGE_CLAUDE_CODE_PROBE_MODEL ?? "claude-opus-5";
+    const baseUrl = (process.env.QRONOS_CLAUDE_CODE_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+    const model = process.env.QRONOS_CLAUDE_CODE_PROBE_MODEL ?? "claude-opus-5";
     const messages: Array<Record<string, unknown>> = [
       { role: "user", content: [{ type: "text", text: "Start a repository inspection session." }] },
     ];
     for (let index = 0; index < 49; index += 1) {
       messages.push(
         { role: "assistant", content: [{ type: "text", text: `Completed prior step ${index}.` }] },
-        { role: "user", content: [{ type: "text", text: index === 48 ? "Reply with exactly TOKENFORGE_LONG_HISTORY_OK." : `Continue with step ${index}.` }] },
+        { role: "user", content: [{ type: "text", text: index === 48 ? "Reply with exactly QRONOS_LONG_HISTORY_OK." : `Continue with step ${index}.` }] },
       );
     }
     messages.push({ role: "system", content: [{ type: "text", text: "Claude Code session metadata: retain the final user instruction." }] });
@@ -146,14 +146,14 @@ describe("Claude Code CLI TokenForge gateway compatibility", () => {
     });
 
     const payload = await response.json().catch(() => null) as { type?: unknown; model?: unknown; content?: Array<{ type?: unknown; text?: unknown }> } | null;
-    console.info("[TokenForge 100-entry Claude Code-shaped full-history probe]", {
+    console.info("[Qronos 100-entry Claude Code-shaped full-history probe]", {
       status: response.status,
       endpointAcceptedRequest: response.ok,
       rawMessageEntries: messages.length,
       responseType: payload?.type,
       returnedModel: payload?.model,
     });
-    expect(response.ok, `TokenForge /v1/messages rejected the 100-entry Claude Code-shaped history with HTTP ${response.status}: ${JSON.stringify(payload)}`).toBe(true);
+    expect(response.ok, `Qronos /v1/messages rejected the 100-entry Claude Code-shaped history with HTTP ${response.status}: ${JSON.stringify(payload)}`).toBe(true);
     expect(payload).toMatchObject({ type: "message", model });
     expect(Array.isArray(payload?.content)).toBe(true);
   }, 120_000);

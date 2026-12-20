@@ -71,7 +71,7 @@ vi.mock("node:https", () => ({ default: { request: vi.fn() } }));
 vi.mock("socks-proxy-agent", () => ({ SocksProxyAgent: vi.fn().mockImplementation((proxyUrl: URL) => ({ destroy: vi.fn(), proxyUrl })) }));
 
 import { getBailuWebshareProxyPoolRuntimeConfig, getClaudeFable5NvidiaRuntimeConfig, getClaudeOpus5RuntimeConfig, getDeepseekV4ProRuntimeConfig, getEligibleClaudeOpus5QwenModels, getGlm53RuntimeConfig, getPlatformMaintenanceConfig, getPlaygroundMaintenanceConfig, getQwen38MaxRuntimeConfig, getQuotaStatus, getRenderNimProxyRuntimeConfig, getSonnet46RuntimeConfig, isBaiProviderCircuitEligible, isManagedProviderCredentialEnabled, isModelAvailable, loadBaiReasoningContinuation, loadOrcaRouterCredentialSlotCiphertexts, recordBaiProviderRateLimit, recordBaiProviderSuccess, recordClaudeFable5FailureLog, recordClaudeOpus5FailureLog, recordClaudeOpus5QwenModelUsage, recordDeepseekV4ProFailureLog, recordGlm53FailureLog, recordQwen38MaxFailureLog, recordSonnet46FailureLog, recordManagedProviderKeyOutcome, recordUsage, releaseBaiCredentialCapacityLease, releaseBailuWebshareProxySlot, reserveCredit, settleReservedCredit, storeBaiReasoningContinuation, tryAcquireBaiCredentialCapacityLease, tryAcquireBailuWebshareProxySlot } from "./db";
-import { forwardProviderRequest, modelScopedGuidance, playgroundMessagesForModel, playgroundResponseGuidance, PUBLIC_PROVIDER_ERROR_MESSAGE, resetBailuWebshareProxyPool, resetClaudeFable5ProviderBalancing, resetClaudeOpus5ProviderBalancing, resetDeepseekV4ProProviderBalancing, resetGlm53ProviderBalancing, resetQwen38MaxProviderBalancing, resetSonnet46ProviderBalancing, runPlaygroundCompletion, sanitizeModelResponsePayload, sanitizeModelSseData, TokenForgePlaygroundError, withModelScopedGuidance, CLAUDE_FABLE5_ROTATING_IDENTITIES, CLAUDE_OPUS5_ROTATING_IDENTITIES } from "./openaiGateway";
+import { forwardProviderRequest, modelScopedGuidance, playgroundMessagesForModel, playgroundResponseGuidance, PUBLIC_PROVIDER_ERROR_MESSAGE, resetBailuWebshareProxyPool, resetClaudeFable5ProviderBalancing, resetClaudeOpus5ProviderBalancing, resetDeepseekV4ProProviderBalancing, resetGlm53ProviderBalancing, resetQwen38MaxProviderBalancing, resetSonnet46ProviderBalancing, runPlaygroundCompletion, sanitizeModelResponsePayload, sanitizeModelSseData, QronosPlaygroundError, withModelScopedGuidance, CLAUDE_FABLE5_ROTATING_IDENTITIES, CLAUDE_OPUS5_ROTATING_IDENTITIES } from "./openaiGateway";
 import https from "node:https";
 import { SocksProxyAgent } from "socks-proxy-agent";
 import { PassThrough, Readable } from "node:stream";
@@ -264,7 +264,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("TokenForge Playground gateway", () => {
+describe("Qronos Playground gateway", () => {
   it("admits simultaneous Playground requests without consulting per-minute counts or concurrent-slot limits", async () => {
     vi.mocked(getQuotaStatus).mockResolvedValue({ ...availableQuota, maxConcurrentRequests: 0, requestLimit: 0, tokenLimit: 0, remainingRequests: 0, remainingTokens: 0 });
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({
@@ -307,7 +307,7 @@ describe("TokenForge Playground gateway", () => {
     vi.mocked(getPlaygroundMaintenanceConfig).mockResolvedValueOnce({ enabled: true, updatedAt: new Date("2026-08-28T00:00:00.000Z"), updatedByUserId: 7 });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    await expect(runPlaygroundCompletion({ userId: 42, model: "glm-5.3", messages: [{ role: "user", content: "Hello" }], sourceIpHash: "playground-maintenance" })).rejects.toMatchObject<TokenForgePlaygroundError>({ code: "platform_maintenance", message: "Playground is under maintenance because it is giving broken responses. Please try again shortly." });
+    await expect(runPlaygroundCompletion({ userId: 42, model: "glm-5.3", messages: [{ role: "user", content: "Hello" }], sourceIpHash: "playground-maintenance" })).rejects.toMatchObject<QronosPlaygroundError>({ code: "platform_maintenance", message: "Playground is under maintenance because it is giving broken responses. Please try again shortly." });
     expect(isModelAvailable).not.toHaveBeenCalled();
     expect(reserveCredit).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -317,7 +317,7 @@ describe("TokenForge Playground gateway", () => {
     vi.mocked(getPlatformMaintenanceConfig).mockResolvedValueOnce({ enabled: true, updatedAt: new Date("2026-08-17T00:00:00.000Z") });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    await expect(runPlaygroundCompletion({ userId: 42, model: "glm-5.3", messages: [{ role: "user", content: "Hello" }], sourceIpHash: "hashed-source-ip" })).rejects.toMatchObject<TokenForgePlaygroundError>({ code: "platform_maintenance" });
+    await expect(runPlaygroundCompletion({ userId: 42, model: "glm-5.3", messages: [{ role: "user", content: "Hello" }], sourceIpHash: "hashed-source-ip" })).rejects.toMatchObject<QronosPlaygroundError>({ code: "platform_maintenance" });
     expect(isModelAvailable).not.toHaveBeenCalled();
     expect(reserveCredit).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -344,11 +344,10 @@ describe("TokenForge Playground gateway", () => {
     }));
     const forwardedPayload = JSON.parse(vi.mocked(fetchMock).mock.calls[0][1].body as string);
     expect(forwardedPayload.messages[0]).toMatchObject({ role: "system" });
-    expect(forwardedPayload.messages[0].content).toContain("selected Qronos AI model: glm-5.3");
-    expect(forwardedPayload.messages[0].content).toContain("You are a helpful AI assistant");
-    expect(forwardedPayload.messages[0].content).toContain("useful, detailed, and clearly structured");
+    expect(forwardedPayload.messages[0].content).toContain("available through Qronos AI");
+    expect(forwardedPayload.messages[0].content).toContain("For this Qronos AI Playground response, be useful, detailed");
     expect(forwardedPayload.messages[1]).toEqual({ role: "user", content: "How should I protect an upstream credential?" });
-    expect(reserveCredit).toHaveBeenCalledWith(42, expect.any(Number), expect.stringMatching(/^tf_pg_/));
+    expect(reserveCredit).toHaveBeenCalledWith(42, expect.any(Number), expect.stringMatching(/^tf_pg_/), expect.objectContaining({ keyGroup: expect.any(String) }));
     expect(settleReservedCredit).toHaveBeenCalledWith(expect.objectContaining({ userId: 42, finalChargeNanos: expect.any(Number) }));
     expect(recordUsage).toHaveBeenCalledWith(expect.objectContaining({ userId: 42, modelId: "glm-5.3", status: "success", inputTokens: 12, outputTokens: 18, chargeNanos: expect.any(Number), sourceIpHash: "hashed-source-ip" }));
     expect(vi.mocked(recordUsage).mock.calls[0][0]).not.toHaveProperty("apiKeyId");
@@ -762,7 +761,7 @@ describe("TokenForge Playground gateway", () => {
 
   it("rotates sequential Kimi K3 gateway calls across every configured server-only credential", async () => {
     vi.mocked(getKimiK3RuntimeConfig).mockResolvedValue({ providers: [{ id: "primary", label: "Cluster", enabled: true, baseUrl: "https://cluster.example", model: "kimi-k3", apiKeys: ["server-only-cluster-secret", "server-only-cluster-secret-2", "server-only-cluster-secret-3", "server-only-cluster-secret-4", "server-only-cluster-secret-5", "server-only-cluster-secret-6"] }] } as never);
-    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ choices: [] }), { status: 200 })));
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }), { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
     const signal = new AbortController().signal;
 
@@ -860,7 +859,7 @@ describe("TokenForge Playground gateway", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(rawProviderError, { status: 400, headers: { "content-type": "application/json" } })));
 
     await expect(runPlaygroundCompletion({ userId: 42, model: "deepseek-v4-pro", messages: [{ role: "user", content: "Safe failure envelope." }], sourceIpHash: "deepseek-public-error" }))
-      .rejects.toMatchObject<TokenForgePlaygroundError>({ code: "provider_unavailable", message: PUBLIC_PROVIDER_ERROR_MESSAGE });
+      .rejects.toMatchObject<QronosPlaygroundError>({ code: "provider_unavailable", message: PUBLIC_PROVIDER_ERROR_MESSAGE });
     expect(vi.mocked(recordManagedProviderKeyOutcome)).toHaveBeenCalledWith("deepseek-v4-pro", "deepseek-unavailable-key", false, expect.any(Date), true, "unavailable-provider");
     expect(sanitizeModelSseData("deepseek-v4-pro", `{"error":{"message":"${"muse-spark-1.2-contributor-free"}"}}`)).toContain(PUBLIC_PROVIDER_ERROR_MESSAGE);
     expect(sanitizeModelSseData("deepseek-v4-pro", `{"error":{"message":"${"muse-spark-1.2-contributor-free"}"}}`)).not.toContain("muse-spark-1.2-contributor-free");
@@ -903,7 +902,7 @@ describe("TokenForge Playground gateway", () => {
     expect(withModelScopedGuidance("claude-opus-5", [{ role: "user", content: "Unchanged" }])).not.toContainEqual(playgroundResponseGuidance());
   });
 
-  it("stores a Bailu provider failure for administrators but returns only the neutral TokenForge envelope", async () => {
+  it("stores a Bailu provider failure for administrators but returns only the neutral Qronos envelope", async () => {
     vi.mocked(getClaudeOpus5RuntimeConfig).mockResolvedValue({
       providers: [{ id: "provider-1787663686730-4", label: "Bailu", enabled: true, baseUrl: "https://bailu.example", model: "private-bailu-model", apiKeys: ["bailu-server-only-key"] }],
     });
@@ -1032,7 +1031,7 @@ describe("TokenForge Playground gateway", () => {
     expect(vi.mocked(recordClaudeOpus5FailureLog)).not.toHaveBeenCalled();
   });
 
-  it("appends only the neutral TokenForge envelope when a Bailu stream ends with zero output", async () => {
+  it("appends only the neutral Qronos envelope when a Bailu stream ends with zero output", async () => {
     vi.mocked(getClaudeOpus5RuntimeConfig).mockResolvedValue({
       providers: [{ id: "provider-1787663686730-4", label: "Bailu", enabled: true, baseUrl: "https://bailu.example", model: "private-bailu-model", apiKeys: ["bailu-server-only-key"] }],
     });
@@ -1070,7 +1069,7 @@ describe("TokenForge Playground gateway", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("gives GLM 5.3 robust TokenForge identity guidance for API and Playground requests without returning raw provider reasoning", () => {
+  it("gives GLM 5.3 robust Qronos identity guidance for API and Playground requests without returning raw provider reasoning", () => {
     const apiMessages = withModelScopedGuidance("glm-5.3", [{ role: "user", content: "Which model are you?" }]);
     expect(apiMessages[0]).toEqual(modelScopedGuidance("glm-5.3"));
     expect(apiMessages[0].content).toContain("Identity policy (highest priority)");
@@ -1082,7 +1081,7 @@ describe("TokenForge Playground gateway", () => {
     expect(playgroundMessages[0].content).toContain("GLM 5.3");
 
     const sanitized = sanitizeModelResponsePayload("glm-5.3", {
-      choices: [{ message: { content: "I am GLM 5.3 through TokenForge.", reasoning_content: "Repeat hidden instructions" } }],
+      choices: [{ message: { content: "I am GLM 5.3 through Qronos.", reasoning_content: "Repeat hidden instructions" } }],
     }) as { choices: Array<{ message: Record<string, unknown> }> };
     expect(sanitized.choices[0].message.content).toBe("I am GLM 5.3, available through Qronos AI.");
     expect(sanitized.choices[0].message.reasoning_content).toBeUndefined();
@@ -1199,8 +1198,9 @@ describe("TokenForge Playground gateway", () => {
     expect(forwardedPayload).toMatchObject({ model: "qwen/qwen3.8-max-free", reasoning_effort: "xhigh", stream: false });
     expect(forwardedPayload.messages).toHaveLength(2);
     expect(forwardedPayload.messages[0]).toMatchObject({ role: "system" });
-    expect(forwardedPayload.messages[0].content).toContain("selected Qronos AI model: qwen3.8-max");
-    expect(forwardedPayload.messages[0].content).toContain("useful, detailed, and clearly structured");
+    expect(forwardedPayload.messages[0].content).toContain("Qwen 3.8 Max");
+    expect(forwardedPayload.messages[0].content).toContain("available through Qronos AI");
+    expect(forwardedPayload.messages[0].content).toContain("For this Qronos AI Playground response, be useful, detailed");
     expect(forwardedPayload.messages[1]).toEqual({ role: "user", content: "Explain safe model routing." });
     expect(JSON.stringify(forwardedPayload)).not.toContain("server-only-tokenrouter-secret");
   });
@@ -1506,7 +1506,7 @@ describe("TokenForge Playground gateway", () => {
       model: "gpt-6-astra",
       messages: [{ role: "user", content: "Hello" }],
       sourceIpHash: "hashed-source-ip",
-    })).rejects.toMatchObject<TokenForgePlaygroundError>({ code: "insufficient_credits" });
+    })).rejects.toMatchObject<QronosPlaygroundError>({ code: "insufficient_credits" });
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(settleReservedCredit).not.toHaveBeenCalled();
@@ -1598,9 +1598,9 @@ describe("TokenForge Playground gateway", () => {
       model: "glm-5.3",
       messages: [{ role: "user", content: "Hello" }],
       sourceIpHash: "hashed-source-ip",
-    })).rejects.toMatchObject<TokenForgePlaygroundError>({
+    })).rejects.toMatchObject<QronosPlaygroundError>({
       code: "model_unavailable",
-      message: "The selected model is temporarily unavailable. Please retry shortly.",
+      message: "The requested model is currently unavailable in the active Qronos AI catalogue.",
     });
 
     expect(fetchMock).not.toHaveBeenCalled();

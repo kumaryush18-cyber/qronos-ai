@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 const configuredBaseUrl = process.env.OPENCODE_CLAUDE_FABLE5_BASE_URL?.replace(/\/+$/, "");
 const apiKey = process.env.OPENCODE_CLAUDE_FABLE5_API_KEY;
 const model = process.env.OPENCODE_CLAUDE_FABLE5_MODEL;
-const shouldRun = process.env.RUN_TOKENFORGE_OPENCODE_CLAUDE_FABLE5_LIVE === "1";
+const shouldRun = process.env.RUN_QRONOS_OPENCODE_CLAUDE_FABLE5_LIVE === "1";
 
 function chatCompletionsEndpoint(baseUrl: string) {
   if (baseUrl.endsWith("/chat/completions")) return baseUrl;

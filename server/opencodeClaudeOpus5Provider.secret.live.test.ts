@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-const runLive = process.env.RUN_TOKENFORGE_OPENCODE_CLAUDE_OPUS5_LIVE === "1";
+const runLive = process.env.RUN_QRONOS_OPENCODE_CLAUDE_OPUS5_LIVE === "1";
 const baseUrl = process.env.OPENCODE_CLAUDE_OPUS5_BASE_URL?.replace(/\/$/, "");
 const model = process.env.OPENCODE_CLAUDE_OPUS5_MODEL?.trim();
 
@@ -14,12 +14,13 @@ const credentialSlots = [
   process.env.OPENCODE_CLAUDE_OPUS5_API_KEY_7,
 ].map((credential, index) => ({ credential: credential?.trim(), slot: index + 1 }));
 
-const liveIt = runLive && baseUrl && model && credentialSlots.every(({ credential }) => credential) ? it : it.skip;
+const hasLiveEnv = Boolean(runLive && baseUrl && model && credentialSlots.every(({ credential }) => credential));
+const liveIt = hasLiveEnv ? it : it.skip;
 
-describe("TokenReply Claude Opus 5 provider credential contract", () => {
-  const openAiEndpoint = baseUrl!.endsWith("/chat/completions")
-    ? baseUrl!
-    : `${baseUrl!.endsWith("/v1") ? baseUrl : `${baseUrl}/v1`}/chat/completions`;
+describe.skipIf(!hasLiveEnv)("TokenReply Claude Opus 5 provider credential contract", () => {
+  const openAiEndpoint = (baseUrl ?? "").endsWith("/chat/completions")
+    ? baseUrl
+    : `${(baseUrl ?? "").endsWith("/v1") ? baseUrl : `${baseUrl ?? ""}/v1`}/chat/completions`;
 
   liveIt("accepts a lightweight OpenAI-compatible completion for every configured server-only credential slot", async () => {
     expect(credentialSlots).toHaveLength(7);

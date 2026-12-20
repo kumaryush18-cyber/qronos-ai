@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
-const PROVIDER_RUNTIME_CONFIG_CONTEXT = "TokenForge:ProviderRuntimeConfigVault:v1";
+const PROVIDER_RUNTIME_CONFIG_CONTEXT = "Qronos:ProviderRuntimeConfigVault:v1";
 
 export type EncryptedProviderRuntimeConfig = {
   ciphertext: string;
@@ -10,7 +10,7 @@ export type EncryptedProviderRuntimeConfig = {
 
 function encryptionKey() {
   const secret = process.env.JWT_SECRET?.trim();
-  if (!secret) throw new Error("TokenForge provider configuration vault is unavailable");
+  if (!secret) throw new Error("Qronos provider configuration vault is unavailable");
   return createHash("sha256").update(`${PROVIDER_RUNTIME_CONFIG_CONTEXT}\u0000${secret}`).digest();
 }
 

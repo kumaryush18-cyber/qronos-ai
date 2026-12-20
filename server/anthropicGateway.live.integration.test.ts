@@ -11,7 +11,7 @@ import {
 } from "./db";
 import { accountControls, apiKeys, creditAccounts, creditLedger, usageEvents, users } from "../drizzle/schema";
 
-const runEndpointProbe = process.env.RUN_TOKENFORGE_MESSAGES_MAX_PROBE === "true";
+const runEndpointProbe = process.env.RUN_QRONOS_MESSAGES_MAX_PROBE === "true";
 const endpointIt = runEndpointProbe ? it : it.skip;
 const probeOpenId = `tf_probe_messages_${randomUUID().replace(/-/g, "")}`;
 let probeUserId: number | null = null;
@@ -19,7 +19,7 @@ let probeUserId: number | null = null;
 async function cleanupProbe() {
   if (probeUserId === null) return;
   const db = await getDb();
-  if (!db) throw new Error("TokenForge database is unavailable during probe cleanup");
+  if (!db) throw new Error("Qronos database is unavailable during probe cleanup");
 
   await db.delete(apiKeys).where(eq(apiKeys.userId, probeUserId));
   await db.delete(usageEvents).where(eq(usageEvents.userId, probeUserId));
@@ -34,7 +34,7 @@ afterEach(async () => {
   await cleanupProbe();
 });
 
-describe("TokenForge Anthropic Messages Kimi K3 max-reasoning compatibility", () => {
+describe("Qronos Anthropic Messages Kimi K3 max-reasoning compatibility", () => {
   endpointIt("accepts a live `/v1/messages` request carrying exact max reasoning effort, then removes every probe artifact", async () => {
     await upsertUser({
       openId: probeOpenId,
@@ -50,7 +50,7 @@ describe("TokenForge Anthropic Messages Kimi K3 max-reasoning compatibility", ()
     await ensureAccountControl(probeUserId);
     await ensureCreditAccount(probeUserId);
     const temporaryKey = await createApiKey(probeUserId, "ephemeral-max-reasoning-probe");
-    const baseUrl = (process.env.TOKENFORGE_MESSAGES_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
+    const baseUrl = (process.env.QRONOS_MESSAGES_PROBE_BASE_URL ?? "http://127.0.0.1:3000").replace(/\/$/, "");
 
     const response = await fetch(`${baseUrl}/v1/messages`, {
       method: "POST",
@@ -69,12 +69,12 @@ describe("TokenForge Anthropic Messages Kimi K3 max-reasoning compatibility", ()
       signal: AbortSignal.timeout(115_000),
     });
 
-    console.info("[TokenForge Messages max reasoning probe]", {
+    console.info("[Qronos Messages max reasoning probe]", {
       requestedReasoningEffort: "max",
       status: response.status,
       endpointAcceptedRequest: response.ok,
       note: "The current Anthropic bridge accepts unknown fields but does not yet forward reasoning_effort upstream.",
     });
-    expect(response.ok, `TokenForge /v1/messages rejected the minimal Kimi K3 probe with HTTP ${response.status}`).toBe(true);
+    expect(response.ok, `Qronos /v1/messages rejected the minimal Kimi K3 probe with HTTP ${response.status}`).toBe(true);
   }, 120_000);
 });

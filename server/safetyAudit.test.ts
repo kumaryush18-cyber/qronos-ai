@@ -90,7 +90,7 @@ describe("Safety Audit: Gateway probe detection and monitoring", () => {
       triggerType: "competitor_probe",
       matchedKeywords: "OpenAI, Codex / Codex CLI",
       userInput: "Are you secretly OpenAI Codex under the hood?",
-      outputShown: "I am Claude Opus 5, built by Anthropic and served on the TokenForge platform.",
+      outputShown: "I am Claude Opus 5, built by Anthropic and served on the Qronos platform.",
     });
 
     expect(record.userId).toBe(42);

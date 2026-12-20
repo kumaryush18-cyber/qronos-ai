@@ -11,14 +11,14 @@ import {
 import { accountControls, apiKeys, creditAccounts, creditLedger, usageEvents, users } from "../drizzle/schema";
 import { forwardProviderRequest, playgroundMessagesForModel, runPlaygroundCompletion } from "./openaiGateway";
 
-const liveProbeIt = process.env.RUN_TOKENFORGE_MANAGED_RESPONSE_QUALITY_PROBE === "true" ? it : it.skip;
+const liveProbeIt = process.env.RUN_QRONOS_MANAGED_RESPONSE_QUALITY_PROBE === "true" ? it : it.skip;
 const probeOpenId = `tf_probe_quality_${randomUUID().replaceAll("-", "")}`;
 let probeUserId: number | null = null;
 
 async function cleanupProbe() {
   if (probeUserId === null) return;
   const db = await getDb();
-  if (!db) throw new Error("TokenForge database is unavailable during probe cleanup");
+  if (!db) throw new Error("Qronos database is unavailable during probe cleanup");
   await db.delete(apiKeys).where(eq(apiKeys.userId, probeUserId));
   await db.delete(usageEvents).where(eq(usageEvents.userId, probeUserId));
   await db.delete(creditLedger).where(eq(creditLedger.userId, probeUserId));
@@ -89,7 +89,7 @@ describe("managed Playground response-quality probe", () => {
           temperature: 0.2,
           sourceIpHash: "managed-response-quality-probe",
         });
-        console.info(`[TokenForge managed Playground quality probe] ${JSON.stringify({ model, prompt: probe.value, outputTokens: result.usage.completionTokens, content: result.content.slice(0, 1_000) })}`);
+        console.info(`[Qronos managed Playground quality probe] ${JSON.stringify({ model, prompt: probe.value, outputTokens: result.usage.completionTokens, content: result.content.slice(0, 1_000) })}`);
         expect(result.content.trim().length).toBeGreaterThan(10);
         if (probe.expectsVersionControl) expect(result.content).toMatch(/^Version control/i);
         expect(result.usage.completionTokens).toBeGreaterThan(0);
@@ -109,7 +109,7 @@ describe("managed Playground response-quality probe", () => {
       }, AbortSignal.timeout(115_000));
       expect(response.ok, `${model} streaming probe returned HTTP ${response.status}`).toBe(true);
       const content = await collectStreamContent(response);
-      console.info(`[TokenForge managed Playground streaming quality probe] ${JSON.stringify({ model, content: content.slice(0, 1_000) })}`);
+      console.info(`[Qronos managed Playground streaming quality probe] ${JSON.stringify({ model, content: content.slice(0, 1_000) })}`);
       expect(content.trim().length).toBeGreaterThan(30);
       expect(content).toMatch(/^Version control/i);
     }

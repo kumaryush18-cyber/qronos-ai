@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 const FXQIDIAN_BASE_URL = process.env.FXQIDIAN_BASE_URL?.replace(/\/$/, "");
 const FXQIDIAN_SECONDARY_KEY = process.env.FXQIDIAN_API_KEY_2;
 
-describe("FXQidian secondary credential", () => {
+describe.skipIf(!FXQIDIAN_BASE_URL || !FXQIDIAN_SECONDARY_KEY)("FXQidian secondary credential", () => {
   it("authorizes a lightweight model-catalogue request", async () => {
     expect(FXQIDIAN_BASE_URL).toBeTruthy();
     expect(FXQIDIAN_SECONDARY_KEY).toBeTruthy();

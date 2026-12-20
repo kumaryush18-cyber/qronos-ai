@@ -196,8 +196,8 @@ import { getClientOverview, getClientUsers, getClientModelMix, getClientByokConf
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, protectedProcedure, publicProcedure, router, verifiedDeveloperProcedure } from "./_core/trpc";
 import { configuredEmailAllowlist } from "./localAuth";
-import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PROVIDER_SLUG, isTokenForgeModelId, TOKENHARBOR_PROVIDER_SLUG, TOKENROUTER_PROVIDER_SLUG, type TokenForgeModelId } from "./modelCatalogue";
-import { PUBLIC_PROVIDER_ERROR_MESSAGE, runPlaygroundCompletion, TokenForgePlaygroundError, tokenForgeRequestIpHash } from "./openaiGateway";
+import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PROVIDER_SLUG, isQronosModelId, TOKENHARBOR_PROVIDER_SLUG, TOKENROUTER_PROVIDER_SLUG, type QronosModelId } from "./modelCatalogue";
+import { PUBLIC_PROVIDER_ERROR_MESSAGE, runPlaygroundCompletion, QronosPlaygroundError, qronosRequestIpHash } from "./openaiGateway";
 import { verifyAdminPasscode } from "./adminPasscode";
 import { getOrcaRouterCredentialPoolStatus, getOrcaRouterSlotRequestCounts, invalidateOrcaRouterCredentialPool, ORCA_ROUTER_CREDENTIAL_POOL_SIZE, validateOrcaRouterCredential } from "./orcaRouterCredentials";
 import { buildSpecialReferralCampaignUrl } from "../shared/referrals";
@@ -224,9 +224,9 @@ const playgroundMessage = z.object({
   role: z.enum(["user", "assistant", "system"]),
   content: z.string().trim().min(1, "Message content cannot be empty").max(20_000, "Each message must be 20,000 characters or fewer"),
 });
-const tokenForgeModelId = z.string()
-  .refine(isTokenForgeModelId, "The requested model is not in the active Qronos AI catalogue.")
-  .transform(model => model as TokenForgeModelId);
+const qronosModelId = z.string()
+  .refine(isQronosModelId, "The requested model is not in the active Qronos AI catalogue.")
+  .transform(model => model as QronosModelId);
 const adminPasscodeInput = z.object({ passcode: z.string().min(4, "Enter the administrator passcode").max(128) });
 const adminAccountDirectoryInput = z.object({
   page: z.number().int().min(1).max(100_000).default(1),
@@ -495,7 +495,7 @@ const discordUnverifiedCleanupInput = z.object({
   }
 });
 
-function playgroundTrpcError(error: TokenForgePlaygroundError) {
+function playgroundTrpcError(error: QronosPlaygroundError) {
   const code = error.code === "model_not_found" ? "NOT_FOUND"
     : error.code === "model_unavailable" || error.code === "provider_unavailable" || error.code === "platform_maintenance" ? "SERVICE_UNAVAILABLE"
         : error.code === "invalid_messages" ? "BAD_REQUEST"
@@ -505,11 +505,11 @@ function playgroundTrpcError(error: TokenForgePlaygroundError) {
   return new TRPCError({ code, message: error.message });
 }
 
-function adminUnlockThrottleIdentifier(req: Parameters<typeof tokenForgeRequestIpHash>[0]) {
-  return `admin-unlock-ip-${tokenForgeRequestIpHash(req)}@tokenforge.internal`;
+function adminUnlockThrottleIdentifier(req: Parameters<typeof qronosRequestIpHash>[0]) {
+  return `admin-unlock-ip-${qronosRequestIpHash(req)}@qronos.internal`;
 }
 
-const GLOBAL_ADMIN_UNLOCK_THROTTLE_IDENTIFIER = "admin-unlock-global-distributed-ceiling@tokenforge.internal";
+const GLOBAL_ADMIN_UNLOCK_THROTTLE_IDENTIFIER = "admin-unlock-global-distributed-ceiling@qronos.internal";
 const ADMIN_SESSION_MAX_AGE_MS = 4 * 60 * 60 * 1000; // 4 hours strictly for admin sessions
 
 import {
@@ -661,7 +661,7 @@ export const appRouter = router({
           const result = await submitAccessRequest(input.email);
           return {
             success: true as const,
-            message: "Administrator will give access soon, try login again after some time.",
+            message: "Access is not ready yet. Please try again later.",
             ...result,
           };
         } catch (error: any) {
@@ -686,10 +686,10 @@ export const appRouter = router({
           if (error instanceof TRPCError) throw error;
           throw new TRPCError({
             code: "NOT_FOUND",
-            message: error?.message || "Email not registered. Please contact administrator to get access.",
+            message: error?.message || "Email is not registered for access. Please sign up first.",
           });
         }
-        if (user.isSuspended) {
+        if ((user as any).isSuspended) {
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "This account is currently suspended.",
@@ -739,7 +739,7 @@ export const appRouter = router({
             message: "Invalid email or password.",
           });
         }
-        if (user.isSuspended) {
+        if ((user as any).isSuspended) {
           throw new TRPCError({
             code: "FORBIDDEN",
             message: "This account is currently suspended.",
@@ -897,7 +897,7 @@ export const appRouter = router({
     usage: protectedProcedure.query(async ({ ctx }) => getUsageSummary(ctx.user.id)),
     usageLogs: protectedProcedure
       .input(z.object({
-        modelId: tokenForgeModelId.optional(),
+        modelId: qronosModelId.optional(),
         source: z.enum(["api", "playground"]).optional(),
         from: z.string().datetime().optional(),
         to: z.string().datetime().optional(),
@@ -961,7 +961,7 @@ export const appRouter = router({
     }),
     playground: verifiedDeveloperProcedure
       .input(z.object({
-        model: tokenForgeModelId,
+        model: qronosModelId,
         messages: z.array(playgroundMessage).min(1).max(100),
         maxOutputTokens: z.number().int().min(64).max(65_536).optional(),
         temperature: z.number().min(0).max(2).optional(),
@@ -982,10 +982,10 @@ export const appRouter = router({
             maxOutputTokens: input.maxOutputTokens,
             temperature: input.temperature,
             reasoningEffort: input.reasoningEffort,
-            sourceIpHash: tokenForgeRequestIpHash(ctx.req),
+            sourceIpHash: qronosRequestIpHash(ctx.req),
           });
         } catch (error) {
-          if (error instanceof TokenForgePlaygroundError) throw playgroundTrpcError(error);
+          if (error instanceof QronosPlaygroundError) throw playgroundTrpcError(error);
           throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Qronos AI could not complete this Playground request" });
         }
       }),
@@ -1172,7 +1172,7 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         try {
           const completion = await runPlaygroundCompletion({
             userId: ctx.user.id,
-            model: input.model as TokenForgeModelId,
+            model: input.model as QronosModelId,
             messages: [
               { role: "system", content: systemPrompt },
               { role: "user", content: userPrompt },
@@ -1722,7 +1722,7 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
       try {
         result = await grantDiscordVerifiedAccountGiveaway({ actorUserId: ctx.user.id, amountNanos, expectedRecipientCount: input.expectedRecipientCount, announcementNote: input.announcementNote });
       } catch (error) {
-        console.error("[TokenForge giveaway persistence failure]", error);
+        console.error("[Qronos giveaway persistence failure]", error);
         throw new TRPCError({
           code: "INTERNAL_SERVER_ERROR",
           message: "The giveaway could not be completed. No giveaway credit was applied; review the recipient count and try again.",
@@ -1758,10 +1758,13 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
       return { success: true } as const;
     }),
     addAccountCredit: adminProcedure.input(adminCreditGrantInput).mutation(async ({ ctx, input }) => {
+      if (input.userId === ctx.user.id) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "You cannot grant credit to your own administrator account" });
+      }
       const balanceType = input.balanceType ?? "payg";
       const amountNanos = balanceType === "tokens" ? 0 : Math.round(input.amountUsd * 1_000_000_000);
       const amountTokens = balanceType === "tokens" ? Math.round(input.amountUsd * 1_000_000) : undefined;
-      const result = await grantAdminAccountCredit({ userId: input.userId, amountNanos, amountTokens, actorUserId: ctx.user.id, balanceType });
+      const result = await grantAdminAccountCredit({ userId: input.userId, amountNanos, amountTokens, actorUserId: ctx.user.id, balanceType: balanceType === "tokens" ? "tokens" : "payg" });
       if (!result) throw new TRPCError({ code: "NOT_FOUND", message: "This account no longer exists" });
       await writeAuditEvent({
         actorUserId: ctx.user.id,
@@ -1782,7 +1785,7 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         targetAmountNanos,
         targetTokens,
         actorUserId: ctx.user.id,
-        balanceType,
+        balanceType: balanceType === "tokens" ? "tokens" : "payg",
         note: input.note,
       });
       if (!result) throw new TRPCError({ code: "NOT_FOUND", message: "This account no longer exists" });
@@ -2322,7 +2325,7 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         });
         return { success: true, multipliers, modelId: input.modelId, multiplier: input.multiplier };
       }),
-    setModelEnabled: adminProcedure.input(z.object({ modelId: tokenForgeModelId, enabled: z.boolean() })).mutation(async ({ ctx, input }) => {
+    setModelEnabled: adminProcedure.input(z.object({ modelId: qronosModelId, enabled: z.boolean() })).mutation(async ({ ctx, input }) => {
       const updated = await setModelEnabled(input.modelId, input.enabled);
       if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Model configuration not found" });
       await writeAuditEvent({ actorUserId: ctx.user.id, action: input.enabled ? "model.enabled" : "model.disabled", entityType: "model", entityId: input.modelId });
@@ -2330,7 +2333,7 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
     }),
     setModelMinTier: adminProcedure
       .input(z.object({
-        modelId: tokenForgeModelId,
+        modelId: qronosModelId,
         minTier: z.enum(["free", "plus", "pro", "ultra", "enterprise", "starter", "max", "power"]),
       }))
       .mutation(async ({ ctx, input }) => {

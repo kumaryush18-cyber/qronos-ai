@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-describe("GitHub OAuth client credentials", () => {
+describe.skipIf(!process.env.GITHUB_OAUTH_CLIENT_ID || !process.env.GITHUB_OAUTH_CLIENT_SECRET)("GitHub OAuth client credentials", () => {
   it("are accepted by GitHub's token endpoint before a user authorization code is supplied", async () => {
     const clientId = process.env.GITHUB_OAUTH_CLIENT_ID;
     const clientSecret = process.env.GITHUB_OAUTH_CLIENT_SECRET;
@@ -14,7 +14,7 @@ describe("GitHub OAuth client credentials", () => {
       body: JSON.stringify({
         client_id: clientId,
         client_secret: clientSecret,
-        code: "tokenforge-credential-check-without-user-code",
+        code: "qronos-credential-check-without-user-code",
       }),
     });
     const payload = await response.json() as { error?: string };

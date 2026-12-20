@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 const baseUrl = process.env.FXQIDIAN_BASE_URL;
 const apiKey = process.env.FXQIDIAN_API_KEY;
 
-describe("fxqidian provider credential", () => {
+describe.skipIf(!baseUrl || !apiKey)("fxqidian provider credential", () => {
   it("authorizes a lightweight model-list request", async () => {
     expect(baseUrl).toBeTruthy();
     expect(apiKey).toBeTruthy();

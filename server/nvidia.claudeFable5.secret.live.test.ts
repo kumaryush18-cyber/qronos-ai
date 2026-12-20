@@ -9,7 +9,7 @@ const NVIDIA_CLAUDE_FABLE5_API_KEYS = [
   process.env.NVIDIA_CLAUDE_FABLE5_API_KEY_4,
   process.env.NVIDIA_CLAUDE_FABLE5_API_KEY_5,
 ];
-const retiredNvidiaDiagnosticIt = process.env.RUN_TOKENFORGE_RETIRED_NVIDIA_CLAUDE_FABLE5_DIAGNOSTIC === "true" ? it : it.skip;
+const retiredNvidiaDiagnosticIt = process.env.RUN_QRONOS_RETIRED_NVIDIA_CLAUDE_FABLE5_DIAGNOSTIC === "true" ? it : it.skip;
 
 describe("NVIDIA Claude Fable 5.1 credential pool", () => {
 	  retiredNvidiaDiagnosticIt("authorizes a minimal OpenAI-compatible completion with every configured Fable credential", async () => {

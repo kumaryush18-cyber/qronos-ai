@@ -119,7 +119,7 @@ describe.runIf(glm53Configured)("TokenRouter GLM 5.3 configuration probe", () =>
     }
   }, 65_000);
 
-  it("accepts a direct 300-entry conversational history without TokenForge request translation", async () => {
+  it("accepts a direct 300-entry conversational history without Qronos request translation", async () => {
     const baseUrl = process.env.TOKENROUTER_BASE_URL!.replace(/\/$/, "");
     const messages = Array.from({ length: 300 }, (_, index) => ({
       role: index % 2 === 0 ? "user" : "assistant",

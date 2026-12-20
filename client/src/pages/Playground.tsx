@@ -213,7 +213,7 @@ export default function Playground() {
               </div>
               <button
                 type="button"
-                onClick={openDiscordVerifyModal}
+                onClick={() => openDiscordVerifyModal()}
                 className="shrink-0 cursor-pointer focus:outline-none"
               >
                 <StarButton

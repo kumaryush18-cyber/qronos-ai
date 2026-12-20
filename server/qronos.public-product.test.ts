@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { betaPlans, demoSafetyNotice, publicModels } from "../client/src/lib/tokenforgePresentation";
+import { betaPlans, demoSafetyNotice, publicModels } from "../client/src/lib/qronosPresentation";
 
-describe("TokenForge public-product contracts", () => {
+describe("Qronos public-product contracts", () => {
   it("publishes only the two approved model identifiers", () => {
-    expect(publicModels.map(model => model.id)).toEqual(["glm-5.2", "grok-4.5"]);
+    expect(publicModels.map(model => model.id)).toEqual(["claude-sonnet-5.5", "claude-haiku-5.5"]);
   });
 
   it("keeps the demo explicitly disconnected from protected platform operations", () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-describe("Cluster Protocol provider configuration", () => {
+const hasCreds = Boolean(process.env.CLUSTER_PROTOCOL_BASE_URL && process.env.CLUSTER_PROTOCOL_API_KEY);
+
+describe.skipIf(!hasCreds)("Cluster Protocol provider configuration", () => {
   it("authenticates the server-only credential against the OpenAI-compatible model catalogue", async () => {
     const baseUrl = process.env.CLUSTER_PROTOCOL_BASE_URL?.replace(/\/$/, "");
     const apiKey = process.env.CLUSTER_PROTOCOL_API_KEY;

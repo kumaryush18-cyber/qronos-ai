@@ -257,7 +257,7 @@ export async function listUserDodoPayments(userId: number): Promise<DodoPaymentR
       ORDER BY created_at DESC
       LIMIT 100;
     `);
-    const rows = (res[0] || []) as any[];
+    const rows = (res[0] || []) as unknown as any[];
     return rows.map((r) => ({
       orderId: String(r.order_id),
       paymentId: r.payment_id ? String(r.payment_id) : null,
@@ -295,7 +295,7 @@ export async function listAllDodoPayments(limit = 100): Promise<DodoPaymentRecor
       ORDER BY created_at DESC
       LIMIT ${boundedLimit};
     `);
-    const rows = (res[0] || []) as any[];
+    const rows = (res[0] || []) as unknown as any[];
     return rows.map((r) => ({
       orderId: String(r.order_id),
       paymentId: r.payment_id ? String(r.payment_id) : null,
@@ -331,7 +331,7 @@ export async function syncDodoPaymentsFromApi(): Promise<{ synced: number }> {
       environment: process.env.DODO_ENVIRONMENT === "live_mode" ? "live_mode" : (apiKey.startsWith("test_") ? "test_mode" : undefined),
     });
 
-    const page = await client.payments.list({ pageSize: 50 });
+    const page = await client.payments.list({ page_size: 50 });
     const items = (page as any)?.items || (page as any)?.data || (Array.isArray(page) ? page : []);
     let count = 0;
 

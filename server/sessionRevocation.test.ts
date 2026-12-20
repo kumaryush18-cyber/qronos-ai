@@ -12,11 +12,11 @@ import * as db from "./db";
 import { sdk } from "./_core/sdk";
 import { COOKIE_NAME } from "../shared/const";
 
-describe("global TokenForge session revocation", () => {
+describe("global Qronos session revocation", () => {
   it("rejects a session minted before the latest administrator passcode unlock", async () => {
     vi.mocked(db.getAuthSessionVersion).mockResolvedValue(8);
     const earlierSession = await sdk.createSessionToken("tf_local_revocation-test", {
-      name: "TokenForge Developer",
+      name: "Qronos Developer",
       sessionVersion: 7,
       expiresInMs: 60_000,
     });

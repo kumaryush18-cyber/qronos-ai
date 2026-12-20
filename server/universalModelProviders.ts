@@ -21,7 +21,7 @@ import {
 } from "./db";
 import {
   getDynamicModelCatalogue,
-  getTokenForgeModel,
+  getQronosModel,
   TOKENROUTER_PROVIDER_SLUG,
 } from "./modelCatalogue";
 import {
@@ -100,7 +100,7 @@ function getTokenRouterCredentialPool(): string[] {
 
 export function defaultUniversalModelRuntime(modelId: string): UniversalModelRuntimePayload {
   const normalized = modelId.trim().toLowerCase();
-  const modelDef = getTokenForgeModel(normalized);
+  const modelDef = getQronosModel(normalized);
   const tokenRouterKeys = getTokenRouterCredentialPool();
   // Never invent a key. The old fallback was the literal string
   // "sk-qronos-placeholder", and when an administrator had not really saved a
@@ -207,7 +207,7 @@ export async function getUniversalModelRuntimeConfig(modelId: string): Promise<U
 
 export async function getUniversalModelProviderSettings(modelId: string): Promise<UniversalModelProviderSettingsData> {
   const normalized = modelId.trim().toLowerCase();
-  const modelDef = getTokenForgeModel(normalized);
+  const modelDef = getQronosModel(normalized);
   const runtime = await getUniversalModelRuntimeConfig(normalized);
   const override = await readUniversalModelRuntimeOverride(normalized);
 
@@ -575,7 +575,7 @@ export async function getModelIdentityWatchListSettings(modelId: string): Promis
 
   return {
     modelId: normalized,
-    modelDisplayName: getTokenForgeModel(normalized)?.displayName || normalized,
+    modelDisplayName: getQronosModel(normalized)?.displayName || normalized,
     terms: [...terms],
     source,
     defaults: [...DEFAULT_IDENTITY_WATCH_TERMS],

@@ -319,8 +319,8 @@ describe("Model Capability Router", () => {
       expect(headers.Authorization).toBe("Bearer sk-or-v1-abcdef123456");
       expect(headers["Content-Type"]).toBe("application/json");
       expect(headers.Accept).toBe("text/event-stream");
-      expect(headers["HTTP-Referer"]).toBe("https://tokenforge.ai");
-      expect(headers["X-Title"]).toBe("TokenForge");
+      expect(headers["HTTP-Referer"]).toBe("https://qronos.me");
+      expect(headers["X-Title"]).toBe("Qronos");
     });
   });
 

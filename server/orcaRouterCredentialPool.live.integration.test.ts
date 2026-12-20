@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { getOrcaRouterCredentialPool, ORCA_ROUTER_CREDENTIAL_POOL_SIZE, validateOrcaRouterCredential } from "./orcaRouterCredentials";
 import { forwardProviderRequest } from "./openaiGateway";
 
-const livePoolProbe = process.env.RUN_TOKENFORGE_ORCAROUTER_POOL_PROBE === "true" ? it : it.skip;
+const livePoolProbe = process.env.RUN_QRONOS_ORCAROUTER_POOL_PROBE === "true" ? it : it.skip;
 
 describe("OrcaRouter managed credential pool live probe", () => {
   livePoolProbe("checks each configured slot while retaining Qwen3.8 27B provider capacity", async () => {

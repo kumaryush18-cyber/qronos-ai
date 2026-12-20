@@ -1,6 +1,6 @@
 # Provider mark sources
 
-TokenForge uses compact provider marks only to identify the selected model’s original publisher. The marks remain the property of their respective owners and are shown with the provider name in adjacent accessible text.
+Qronos uses compact provider marks only to identify the selected model’s original publisher. The marks remain the property of their respective owners and are shown with the provider name in adjacent accessible text.
 
 | Provider family | Source | Intended use |
 | --- | --- | --- |

@@ -6,7 +6,7 @@ const apiKeys = [
   process.env.BLUESMINDS_CLAUDE_FABLE5_API_KEY_2?.trim(),
 ];
 const model = process.env.BLUESMINDS_CLAUDE_FABLE5_MODEL;
-const shouldRun = process.env.RUN_TOKENFORGE_BLUESMINDS_CLAUDE_FABLE5_LIVE === "1";
+const shouldRun = process.env.RUN_QRONOS_BLUESMINDS_CLAUDE_FABLE5_LIVE === "1";
 
 function chatCompletionsEndpoint(baseUrl: string) {
   if (baseUrl.endsWith("/chat/completions")) return baseUrl;

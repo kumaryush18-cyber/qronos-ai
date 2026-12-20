@@ -38,7 +38,7 @@ const POPULAR_PRESET_MODELS = [
   { id: "glm-5.3", label: "GLM 5.3" },
   { id: "glm-5.3-flash", label: "GLM 5.3 Flash" },
   { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
-  { id: "deepseek-v4-flash", label: "DeepSeek V4 Flash" },
+  { id: "deepseek-v4.1-flash-latest", label: "DeepSeek V4.1 Flash Latest" },
   { id: "qwen3.8-max", label: "Qwen 3.8 Max" },
   { id: "claude-fable-5.1", label: "Claude Fable 5.1" },
   { id: "kimi-k3", label: "Kimi K3" },

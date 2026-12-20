@@ -77,8 +77,9 @@ describe("Admin set/reduce account credit functionality", () => {
     expect(setAdminAccountCredit).toHaveBeenCalledWith({
       userId: 10,
       targetAmountNanos: 15_500_000_000,
+      targetTokens: undefined,
       actorUserId: 1,
-      balanceType: "bundle",
+      balanceType: "payg",
       note: "Reduced balance upon request",
     });
   });

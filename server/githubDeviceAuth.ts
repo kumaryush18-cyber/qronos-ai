@@ -6,6 +6,7 @@ import {
   ensureDailyCodingTokens,
   findActiveApiKey,
   getDb,
+  getModelAvailabilitySnapshot,
   grantAdminAccountCredit,
   hashApiKey,
   resolveGitHubIdentity,
@@ -293,14 +294,17 @@ export function registerGitHubDeviceAuth(app: Express) {
 
   // 4. GET /client-version - Handshake endpoint for CLI version and model routing
   const handleClientVersion = async (_req: Request, res: Response) => {
-    const models = QRONOS_MODEL_CATALOGUE.map((m) => {
-      const isFree =
-        !m.isPremium &&
-        (m.inputUsdPerMillion <= 0.20 ||
-          m.id.includes("flash") ||
-          m.id.includes("glm") ||
-          m.id.includes("qwen"));
-      const tag = isFree ? " [FREE]" : " [PAID]";
+    // Only models enabled in model_configs (and whose provider is enabled) are
+    // offered to the CLI. If the database is unreachable we keep serving the
+    // static catalogue rather than an empty list.
+    const availability = await getModelAvailabilitySnapshot().catch(() => []);
+    const enabledIds = new Set(availability.filter((row) => row.available).map((row) => row.modelId));
+    const catalogue = availability.length > 0
+      ? QRONOS_MODEL_CATALOGUE.filter((m) => enabledIds.has(m.id))
+      : QRONOS_MODEL_CATALOGUE;
+    const models = catalogue.map((m) => {
+      // Explicit catalogue field, never guessed from the id or the price.
+      const tag = m.isFree ? " [FREE]" : " [PAID]";
       return {
         id: m.id,
         name: `${m.displayName} (${m.providerName})${tag}`,
@@ -337,7 +341,7 @@ export function registerGitHubDeviceAuth(app: Express) {
 
       return res.status(200).json({
         user_id: String(user.id),
-        handle: user.name || user.email.split("@")[0] || "developer",
+        handle: user.name || (user.email ?? "").split("@")[0] || "developer",
         remaining_usd_today: tokens > 0 ? tokens / 1_000_000 : 0,
         cap_usd_today: 10,
         // A hash only. The raw address never leaves this server, and the ad
@@ -373,7 +377,7 @@ export function registerGitHubDeviceAuth(app: Express) {
 
       return res.status(200).json({
         user_id: String(user.id),
-        handle: user.name || user.email.split("@")[0] || "developer",
+        handle: user.name || (user.email ?? "").split("@")[0] || "developer",
         tier: "established",
         cap_usd_today: 10,
         spent_usd_today: 0,
@@ -389,7 +393,7 @@ export function registerGitHubDeviceAuth(app: Express) {
         prompt_tokens_today: 0,
         completion_tokens_today: 0,
         lifetime: {
-          spent_usd: Number(user.lifetimeSpendNanos ?? 0) / 1_000_000_000,
+          spent_usd: Number((user as any).lifetimeSpendNanos ?? 0) / 1_000_000_000,
           prompt_tokens: 0,
           completion_tokens: 0,
           request_count: 0,

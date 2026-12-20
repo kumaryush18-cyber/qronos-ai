@@ -23,7 +23,7 @@
   75% { top: calc(100% - 25px); right: 12px; }
 }
 
-@keyframes tokenforge-moving-dot-orbit {
+@keyframes qronos-moving-dot-orbit {
   0%, 100% { top: 11px; right: 12px; }
   25% { top: 11px; right: calc(100% - 26px); }
   50% { top: calc(100% - 25px); right: calc(100% - 26px); }

@@ -463,7 +463,7 @@ function KeyCreateForm({ onSuccess, activeCount = 0 }: { onSuccess: (value: NewA
           To protect community quota pools and activate cryptographic key generation, verify your membership in the Qronos AI Discord server.
         </p>
         <div className="mt-6 flex justify-center">
-          <button type="button" onClick={openDiscordVerifyModal} className="cursor-pointer focus:outline-none">
+          <button type="button" onClick={() => openDiscordVerifyModal()} className="cursor-pointer focus:outline-none">
             <StarButton
               backgroundColor="#06070b"
               lightColor="rgba(88, 101, 242, 0.95)"
@@ -1533,7 +1533,7 @@ function OverviewHero({
 
         <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap xl:shrink-0">
           {!isDiscordVerified && (
-            <button type="button" onClick={openDiscordVerifyModal} className="inline-block cursor-pointer focus:outline-none">
+            <button type="button" onClick={() => openDiscordVerifyModal()} className="inline-block cursor-pointer focus:outline-none">
               <StarButton
                 backgroundColor="#06070b"
                 lightColor="rgba(88, 101, 242, 0.95)"
@@ -1701,7 +1701,7 @@ function DiscordVerificationAlertBanner() {
         </div>
 
         <div className="shrink-0">
-          <button type="button" onClick={openDiscordVerifyModal} className="inline-block cursor-pointer focus:outline-none">
+          <button type="button" onClick={() => openDiscordVerifyModal()} className="inline-block cursor-pointer focus:outline-none">
             <StarButton
               backgroundColor="#06070b"
               lightColor="rgba(88, 101, 242, 0.95)"
