@@ -185,6 +185,15 @@ import {
   getDiscordChannelSummary,
 } from "./db";
 import {
+  listPartnerAccounts,
+  createPartnerAccount,
+  updatePartnerAccount,
+  createPartnerApiKey,
+  listPartnerApiKeys,
+  revokePartnerApiKey,
+  getPartnerUsageSummary,
+} from "./partners";
+import {
   getDiscordBotLiveStatus,
   startDiscordBotService,
   stopDiscordBotService,
@@ -1917,6 +1926,119 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
       .input(z.object({ limit: z.number().int().min(1).max(200).default(50).optional() }).optional())
       .query(async ({ input }) => {
         return await listDiscordVerifiedAccounts(input?.limit ?? 50);
+      }),
+    partnerAccounts: adminProcedure.query(() => listPartnerAccounts()),
+    createPartnerAccount: adminProcedure
+      .input(
+        z.object({
+          email: z.string().trim().email(),
+          name: z.string().trim().min(1).max(160),
+          billingKeyGroup: z.enum(["payg", "token_plan", "coding_plan"]).optional(),
+          allowedModels: z.array(z.string().trim().min(1)).max(100).optional(),
+          requestsPerMinute: z.number().int().min(1).max(100_000).optional(),
+          maxConcurrent: z.number().int().min(1).max(100_000).optional(),
+          perUserRequestsPerMinute: z.number().int().min(1).max(100_000).optional(),
+          perUserMaxConcurrent: z.number().int().min(1).max(100_000).optional(),
+          queueMaxSize: z.number().int().min(0).max(100_000).optional(),
+          queueMaxWaitMs: z.number().int().min(0).max(300_000).optional(),
+          notes: z.string().max(512).nullable().optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const result = await createPartnerAccount(input);
+        if (!result.ok) {
+          throw new TRPCError({
+            code: result.code === "user_not_found" || result.code === "already_partner" || result.code === "invalid_email" ? "BAD_REQUEST" : "INTERNAL_SERVER_ERROR",
+            message: result.message,
+          });
+        }
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          targetUserId: result.partner.userId,
+          action: "partner.account.created",
+          entityType: "partner_account",
+          entityId: String(result.partner.id),
+          metadata: { name: result.partner.name, email: result.partner.email },
+        });
+        return result.partner;
+      }),
+    updatePartnerAccount: adminProcedure
+      .input(
+        z.object({
+          partnerId: z.number().int().positive(),
+          name: z.string().trim().min(1).max(160).optional(),
+          status: z.enum(["active", "paused", "blocked"]).optional(),
+          billingKeyGroup: z.enum(["payg", "token_plan", "coding_plan"]).optional(),
+          allowedModels: z.array(z.string().trim().min(1)).max(100).optional(),
+          requestsPerMinute: z.number().int().min(1).max(100_000).optional(),
+          maxConcurrent: z.number().int().min(1).max(100_000).optional(),
+          perUserRequestsPerMinute: z.number().int().min(1).max(100_000).optional(),
+          perUserMaxConcurrent: z.number().int().min(1).max(100_000).optional(),
+          queueMaxSize: z.number().int().min(0).max(100_000).optional(),
+          queueMaxWaitMs: z.number().int().min(0).max(300_000).optional(),
+          notes: z.string().max(512).nullable().optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const updated = await updatePartnerAccount(input);
+        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Partner account not found" });
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          targetUserId: updated.userId,
+          action: "partner.account.updated",
+          entityType: "partner_account",
+          entityId: String(updated.id),
+          metadata: {
+            status: updated.status,
+            billingKeyGroup: updated.billingKeyGroup,
+            requestsPerMinute: updated.requestsPerMinute,
+            maxConcurrent: updated.maxConcurrent,
+            perUserRequestsPerMinute: updated.perUserRequestsPerMinute,
+            perUserMaxConcurrent: updated.perUserMaxConcurrent,
+            queueMaxSize: updated.queueMaxSize,
+            queueMaxWaitMs: updated.queueMaxWaitMs,
+            allowedModels: updated.allowedModels,
+          },
+        });
+        return updated;
+      }),
+    partnerApiKeys: adminProcedure
+      .input(z.object({ partnerId: z.number().int().positive() }))
+      .query(({ input }) => listPartnerApiKeys(input.partnerId)),
+    createPartnerApiKey: adminProcedure
+      .input(z.object({ partnerId: z.number().int().positive(), label: z.string().trim().min(1).max(100).default("Partner key") }))
+      .mutation(async ({ ctx, input }) => {
+        const created = await createPartnerApiKey(input.partnerId, input.label);
+        if (!created) throw new TRPCError({ code: "NOT_FOUND", message: "Partner account not found" });
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: "partner.api_key.created",
+          entityType: "partner_api_key",
+          entityId: String(created.record.id),
+          metadata: { partnerId: input.partnerId, label: created.record.label, keyPrefix: created.record.keyPrefix },
+        });
+        return created;
+      }),
+    revokePartnerApiKey: adminProcedure
+      .input(z.object({ partnerId: z.number().int().positive(), keyId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const revoked = await revokePartnerApiKey(input.partnerId, input.keyId);
+        if (!revoked) throw new TRPCError({ code: "NOT_FOUND", message: "Active partner API key not found" });
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: "partner.api_key.revoked",
+          entityType: "partner_api_key",
+          entityId: String(input.keyId),
+          metadata: { partnerId: input.partnerId },
+        });
+        return { success: true } as const;
+      }),
+    partnerUsage: adminProcedure
+      .input(z.object({ partnerId: z.number().int().positive(), days: z.number().int().min(1).max(90).default(30) }))
+      .query(async ({ input }) => {
+        const summary = await getPartnerUsageSummary(input.partnerId, input.days);
+        if (!summary) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Partner usage is temporarily unavailable" });
+        return summary;
       }),
     flags: adminProcedure.query(() => listOpenFlags()),
     accessRequests: adminProcedure

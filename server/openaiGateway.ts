@@ -83,6 +83,8 @@ import {
   getReferralOverview,
 } from "./db";
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
+import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
+import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId } from "./partnerGateway";
 import { getEffectiveModelPricing } from "./creditPricing";
 import { getSolPriceUsd } from "./solanaPayGateway";
 import { getWhopPaygCheckoutUrl, getWhopTokenPlanCheckoutUrl } from "@shared/paymentTiers";
@@ -110,6 +112,7 @@ import { selectNextTokenRouterCredentialWithSlot } from "./tokenRouterCredential
 import { selectNextGlm53CredentialWithSlot } from "./glm53Credentials";
 import {
   acquireProviderSlotConcurrency,
+  acquireProviderSlotLease,
   getProviderGroupConcurrency,
   getProviderSlotConcurrency,
   isCredentialSlotEligible,
@@ -1379,7 +1382,7 @@ async function forwardDedicatedGlm53Request(input: ChatInput, signal: AbortSigna
     for (let attempt = 0; attempt < provider.apiKeys.length; attempt += 1) {
       const selectedCredential = selectNextGlm53Credential(provider);
       if (!selectedCredential) break;
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       if (context) context.credentialSlot = selectedCredential.slot + 1;
 
       const baiCapacityLease = isBai ? await tryAcquireBaiCredentialCapacityLease("glm-5.3", provider.id, selectedCredential.credential) : null;
@@ -1519,7 +1522,7 @@ async function forwardDedicatedDeepseekV4ProRequest(input: ChatInput, signal: Ab
       const selectedCredential = selectNextDeepseekV4ProCredential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       const responseStart = createResponseStartDeadline(signal);
       try {
         const cappedInput = applyProviderMaxOutputTokens(input, provider);
@@ -1654,7 +1657,7 @@ async function forwardDedicatedSonnet46Request(input: ChatInput, signal: AbortSi
       const selectedCredential = selectNextSonnet46Credential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       const responseStart = createResponseStartDeadline(signal);
       try {
         const cappedInput = applyProviderMaxOutputTokens(input, provider);
@@ -2750,7 +2753,7 @@ async function forwardDedicatedClaudeOpus5Request(input: ChatInput, signal: Abor
       const selectedCredential = selectNextClaudeOpus5Credential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       activeCredentialSlot = selectedCredential.slot + 1;
       if (context) context.credentialSlot = selectedCredential.slot + 1;
       const isBai = isBaiProviderLabel(provider.label);
@@ -2964,7 +2967,7 @@ async function forwardDedicatedClaudeFable5Request(input: ChatInput, signal: Abo
       const selectedCredential = selectNextClaudeFable5Credential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       const responseStart = createResponseStartDeadline(signal);
       try {
         const cappedInput = applyProviderMaxOutputTokens(input, provider);
@@ -3060,7 +3063,7 @@ async function forwardDedicatedQwen38MaxRequest(input: ChatInput, signal: AbortS
       const selectedCredential = selectNextQwen38MaxCredential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       const responseStart = createResponseStartDeadline(signal);
       try {
         const cappedInput = applyProviderMaxOutputTokens(input, provider);
@@ -3162,7 +3165,7 @@ async function forwardDedicatedGpt6AstraRequest(input: ChatInput, signal: AbortS
       const selectedCredential = selectNextGpt6AstraCredential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       const responseStart = createResponseStartDeadline(signal);
       try {
         const cappedInput = applyProviderMaxOutputTokens(input, provider);
@@ -3264,7 +3267,7 @@ async function forwardDedicatedKimiK3Request(input: ChatInput, signal: AbortSign
       const selectedCredential = selectNextKimiK3Credential(provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       const responseStart = createResponseStartDeadline(signal);
       try {
         const cappedInput = applyProviderMaxOutputTokens(input, provider);
@@ -3404,7 +3407,7 @@ export async function forwardUniversalModelRequest(
       const selectedCredential = selectNextUniversalCredential(modelId, provider);
       if (!selectedCredential) break;
       const requestStartTime = performance.now();
-      const releaseConcurrency = acquireProviderSlotConcurrency(selectedCredential.telemetryProvider, selectedCredential.slot);
+      const releaseConcurrency = await acquireProviderSlotLease(selectedCredential.telemetryProvider, selectedCredential.slot);
       if (context) context.credentialSlot = selectedCredential.slot + 1;
       const responseStart = createResponseStartDeadline(signal);
 
@@ -5646,45 +5649,58 @@ export function registerOpenAiGateway(app: Express) {
     const secret = bearer(req);
     if (!secret) return errorResponse(res, requestId, 401, "Send a Qronos AI key using the Bearer authorization header.", "invalid_api_key");
 
-    const key = await findActiveApiKey(secret);
+    const partnerAuth = isPartnerKeySecret(secret) ? await findPartnerByApiKey(secret) : null;
+    let partnerEndUserId: string | null = null;
+    let key: any;
+    if (partnerAuth) {
+      partnerEndUserId = parsePartnerEndUserId(req);
+      if (!partnerEndUserId) {
+        return errorResponse(res, requestId, 400, "Send the partner end-user id in the x-partner-user-id header.", "partner_user_required");
+      }
+      key = partnerGatewayKey(partnerAuth);
+    } else {
+      key = await findActiveApiKey(secret);
     if (!key) return errorResponse(res, requestId, 401, "The supplied Qronos AI key is missing, invalid, or revoked.", "invalid_api_key");
-
-    // Real-time GeoIP Detection: automatically detects country from client IP
-    const geo = resolveCountryFromRequest(req);
-    if (geo.countryCode && geo.countryCode !== "UN") {
-      void recordUserGeo(key.userId, geo.countryCode, geo.countryName);
     }
 
-    // Refresh daily 10M tokens if past midnight
-    void ensureDailyCodingTokens(key.userId);
+    if (!partnerAuth) {
+      // Real-time GeoIP Detection: automatically detects country from client IP
+      const geo = resolveCountryFromRequest(req);
+      if (geo.countryCode && geo.countryCode !== "UN") {
+        void recordUserGeo(key.userId, geo.countryCode, geo.countryName);
+      }
 
-    const isCliSession =
-      key.label === "Qronos CLI" ||
-      (key as any).keyGroup === "coding_plan" ||
-      Boolean(req.headers["x-client-version"]) ||
-      String(req.headers["user-agent"] || "").toLowerCase().includes("qronos");
+      // Refresh daily 10M tokens if past midnight
+      void ensureDailyCodingTokens(key.userId);
 
-    if (!isCliSession && !(await isDiscordVerified(key.userId))) {
-      return errorResponse(
-        res,
-        requestId,
-        403,
-        "Discord verification is required to use Qronos AI API endpoints. Please connect and verify your Discord membership at https://qronos.me/verify-discord to unlock API access.",
-        "discord_verification_required"
-      );
+      const isCliSession =
+        key.label === "Qronos CLI" ||
+        (key as any).keyGroup === "coding_plan" ||
+        Boolean(req.headers["x-client-version"]) ||
+        String(req.headers["user-agent"] || "").toLowerCase().includes("qronos");
+
+      if (!isCliSession && !(await isDiscordVerified(key.userId))) {
+        return errorResponse(
+          res,
+          requestId,
+          403,
+          "Discord verification is required to use Qronos AI API endpoints. Please connect and verify your Discord membership at https://qronos.me/verify-discord to unlock API access.",
+          "discord_verification_required"
+        );
+      }
+
+      const accountRate = checkAccountRateLimit(key.userId);
+      if (!accountRate.allowed) {
+        return errorResponse(
+          res,
+          requestId,
+          429,
+          `Account rate limit exceeded (maximum ${accountRate.limit} requests per minute). Please slow down and retry in ${accountRate.retryAfterSeconds}s.`,
+          "rate_limit_exceeded"
+        );
+      }
+
     }
-
-    const accountRate = checkAccountRateLimit(key.userId);
-    if (!accountRate.allowed) {
-      return errorResponse(
-        res,
-        requestId,
-        429,
-        `Account rate limit exceeded (maximum ${accountRate.limit} requests per minute). Please slow down and retry in ${accountRate.retryAfterSeconds}s.`,
-        "rate_limit_exceeded"
-      );
-    }
-
     if ((await getPlatformMaintenanceConfig()).enabled) {
       const maintenanceMsg = await getEffectivePlatformMaintenanceMessage(key.userId);
       return errorResponse(res, requestId, 503, maintenanceMsg, "platform_maintenance");
@@ -5702,6 +5718,16 @@ export function registerOpenAiGateway(app: Express) {
     if (!(await isModelAvailable(input.model))) {
       return errorResponse(res, requestId, 503, "The requested model is temporarily unavailable. Retry shortly or choose another available Qronos AI model.", "model_unavailable");
     }
+    if (partnerAuth && !partnerAuth.allowedModels.includes(String(input.model))) {
+      return errorResponse(res, requestId, 403, `This model is not enabled for partner '${partnerAuth.partner.name}'.`, "partner_model_not_allowed");
+    }
+    if (partnerAuth && partnerEndUserId) {
+      const slot = await acquirePartnerRequestSlot(res, partnerAuth, partnerEndUserId);
+      if (!slot.ok) {
+        res.setHeader("retry-after", String(slot.retryAfterSeconds));
+        return errorResponse(res, requestId, slot.status, slot.message, slot.code);
+      }
+    }
 
     const rawKeyGroup = (key as any).keyGroup;
     const keyGroup = rawKeyGroup === "bundle" ? "payg" : (rawKeyGroup || "payg");
@@ -5709,7 +5735,7 @@ export function registerOpenAiGateway(app: Express) {
 
     const modelAccess = await getModelAccess(input.model);
 
-    if (isTokenPlan && !modelAccess.isTokenPlan) {
+    if (!partnerAuth && isTokenPlan && !modelAccess.isTokenPlan) {
       return errorResponse(
         res,
         requestId,
@@ -5719,7 +5745,7 @@ export function registerOpenAiGateway(app: Express) {
       );
     }
 
-    if (keyGroup === "payg" && !modelAccess.isPayg) {
+    if (!partnerAuth && keyGroup === "payg" && !modelAccess.isPayg) {
       return errorResponse(
         res,
         requestId,
@@ -5733,7 +5759,7 @@ export function registerOpenAiGateway(app: Express) {
 
     const userTier = await getUserTier(key.userId);
     const minTier = await getModelMinTier(input.model);
-    if (!isTierSufficient(userTier, minTier)) {
+    if (!partnerAuth && !isTierSufficient(userTier, minTier)) {
       const requiredName = USER_TIER_DISPLAY_NAMES[minTier] ?? minTier;
       const currentName = USER_TIER_DISPLAY_NAMES[userTier] ?? userTier;
       return errorResponse(
@@ -5748,9 +5774,9 @@ export function registerOpenAiGateway(app: Express) {
       return errorResponse(res, requestId, 400, "messages must be a non-empty array.", "invalid_messages");
     }
     const ipHash = qronosRequestIpHash(req);
-    const quota = await getQuotaStatus(key.userId);
-    if (!quota) return errorResponse(res, requestId, 503, "Account status is temporarily unavailable. Retry shortly.", "account_unavailable");
-    if (quota.suspended) return errorResponse(res, requestId, 403, "This account is currently suspended.", "account_suspended");
+    const quota = partnerAuth ? { suspended: false } : await getQuotaStatus(key.userId);
+    if (!partnerAuth && !quota) return errorResponse(res, requestId, 503, "Account status is temporarily unavailable. Retry shortly.", "account_unavailable");
+    if (quota?.suspended) return errorResponse(res, requestId, 403, "This account is currently suspended.", "account_suspended");
 
     const model = input.model as QronosModelId;
 

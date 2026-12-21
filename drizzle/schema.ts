@@ -246,6 +246,60 @@ export const apiKeys = mysqlTable(
   ],
 );
 
+/**
+ * One company workspace (partner) linked to one Qronos account.
+ * Partner traffic is identified by a partner API key plus an external end-user id.
+ */
+export const partnerAccounts = mysqlTable(
+  "partner_accounts",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 160 }).notNull(),
+    status: mysqlEnum("status", ["active", "paused", "blocked"]).default("active").notNull(),
+    billingKeyGroup: varchar("billingKeyGroup", { length: 32 }).default("payg").notNull(),
+    allowedModels: text("allowedModels").notNull(),
+    requestsPerMinute: int("requestsPerMinute").default(6000).notNull(),
+    maxConcurrent: int("maxConcurrent").default(200).notNull(),
+    perUserRequestsPerMinute: int("perUserRequestsPerMinute").default(60).notNull(),
+    perUserMaxConcurrent: int("perUserMaxConcurrent").default(3).notNull(),
+    queueMaxSize: int("queueMaxSize").default(500).notNull(),
+    queueMaxWaitMs: int("queueMaxWaitMs").default(10000).notNull(),
+    notes: varchar("notes", { length: 512 }),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  table => [
+    uniqueIndex("partner_accounts_user_unique_idx").on(table.userId),
+    index("partner_accounts_status_idx").on(table.status),
+  ],
+);
+
+export type PartnerAccount = typeof partnerAccounts.$inferSelect;
+export type InsertPartnerAccount = typeof partnerAccounts.$inferInsert;
+
+export const partnerApiKeys = mysqlTable(
+  "partner_api_keys",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+    partnerId: int("partnerId").notNull().references(() => partnerAccounts.id, { onDelete: "cascade" }),
+    label: varchar("label", { length: 100 }).notNull(),
+    keyPrefix: varchar("keyPrefix", { length: 32 }).notNull(),
+    keyHash: varchar("keyHash", { length: 128 }).notNull().unique(),
+    status: mysqlEnum("status", ["active", "revoked"]).default("active").notNull(),
+    lastUsedAt: timestamp("lastUsedAt"),
+    revokedAt: timestamp("revokedAt"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  table => [
+    index("partner_api_keys_partner_status_idx").on(table.partnerId, table.status),
+  ],
+);
+
+export type PartnerApiKey = typeof partnerApiKeys.$inferSelect;
+export type InsertPartnerApiKey = typeof partnerApiKeys.$inferInsert;
+
 export const accountControls = mysqlTable(
   "account_controls",
   {
@@ -272,6 +326,10 @@ export const usageEvents = mysqlTable(
     requestId: varchar("requestId", { length: 64 }).notNull().unique(),
     userId: int("userId").notNull().references(() => users.id, { onDelete: "cascade" }),
     apiKeyId: bigint("apiKeyId", { mode: "number" }).references(() => apiKeys.id, { onDelete: "set null" }),
+    /** Partner workspace and external user id, when the call came through a partner key. */
+    partnerId: int("partnerId"),
+    partnerEndUserId: varchar("partnerEndUserId", { length: 128 }),
+    partnerApiKeyId: bigint("partnerApiKeyId", { mode: "number" }),
     modelId: varchar("modelId", { length: 128 }).notNull(),
     status: mysqlEnum("status", ["success", "rejected", "provider_error", "cancelled"]).notNull(),
     source: mysqlEnum("source", ["api", "playground"]).default("api").notNull(),
@@ -313,6 +371,8 @@ export const usageEvents = mysqlTable(
     index("usage_events_key_time_idx").on(table.apiKeyId, table.createdAt),
     index("usage_events_model_time_idx").on(table.modelId, table.createdAt),
     index("usage_events_user_status_time_idx").on(table.userId, table.status, table.createdAt),
+    index("usage_events_partner_time_idx").on(table.partnerId, table.createdAt),
+    index("usage_events_partner_end_user_time_idx").on(table.partnerId, table.partnerEndUserId, table.createdAt),
     index("usage_events_request_id_idx").on(table.requestId),
   ],
 );

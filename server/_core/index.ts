@@ -29,6 +29,7 @@ import { registerThradGateway } from "../thradGateway";
 import { registerWebToolsGateway } from "../webToolsGateway";
 import { startDiscordBotService } from "../discordBotService";
 import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, QRONOS_JSON_BODY_LIMIT } from "../requestPayload";
+import { partnerRequestContextMiddleware } from "../partnerContext";
 import {
   globalIpRateLimit,
   orderCreationRateLimit,
@@ -64,6 +65,7 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 async function startServer() {
   const app = express();
   app.set("trust proxy", 1);
+  app.use(partnerRequestContextMiddleware);
   const server = createServer(app);
   // Claude Code sends complete tool and conversation histories. Keep a generous
   // but bounded request size so valid long-running sessions do not fail locally.

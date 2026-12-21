@@ -1,0 +1,462 @@
+import { randomBytes } from "node:crypto";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { getDb, hashApiKey } from "./db";
+import {
+  partnerAccounts,
+  partnerApiKeys,
+  usageEvents,
+  users,
+  type PartnerAccount,
+  type PartnerApiKey,
+} from "../drizzle/schema";
+import { QRONOS_MODEL_CATALOGUE } from "./modelCatalogue";
+
+export const PARTNER_KEY_PREFIX = "qr_pt_";
+
+export const PARTNER_DEFAULT_LIMITS = {
+  requestsPerMinute: 6000,
+  maxConcurrent: 200,
+  perUserRequestsPerMinute: 60,
+  perUserMaxConcurrent: 3,
+  queueMaxSize: 500,
+  queueMaxWaitMs: 10_000,
+} as const;
+
+export const PARTNER_BILLING_KEY_GROUPS = ["payg", "token_plan", "coding_plan"] as const;
+export type PartnerBillingKeyGroup = (typeof PARTNER_BILLING_KEY_GROUPS)[number];
+
+export type PartnerAccountView = {
+  id: number;
+  userId: number;
+  name: string;
+  email: string | null;
+  userName: string | null;
+  status: PartnerAccount["status"];
+  billingKeyGroup: PartnerBillingKeyGroup;
+  allowedModels: string[];
+  requestsPerMinute: number;
+  maxConcurrent: number;
+  perUserRequestsPerMinute: number;
+  perUserMaxConcurrent: number;
+  queueMaxSize: number;
+  queueMaxWaitMs: number;
+  notes: string | null;
+  activeApiKeys: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type PartnerApiKeyView = {
+  id: number;
+  partnerId: number;
+  label: string;
+  keyPrefix: string;
+  status: PartnerApiKey["status"];
+  lastUsedAt: Date | null;
+  revokedAt: Date | null;
+  createdAt: Date;
+};
+
+const MODEL_IDS = new Set(QRONOS_MODEL_CATALOGUE.map(model => model.id));
+
+function clampInt(value: unknown, fallback: number, min: number, max: number) {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(max, Math.max(min, Math.trunc(number)));
+}
+
+export function normalizePartnerAllowedModels(input: unknown): string[] {
+  const source = Array.isArray(input) ? input : [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of source) {
+    const id = typeof item === "string" ? item.trim() : "";
+    if (!id || !MODEL_IDS.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+function parseAllowedModels(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    return normalizePartnerAllowedModels(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function defaultPartnerAllowedModels() {
+  return QRONOS_MODEL_CATALOGUE.map(model => model.id);
+}
+
+function normalizeBillingKeyGroup(raw: unknown): PartnerBillingKeyGroup {
+  return (PARTNER_BILLING_KEY_GROUPS as readonly string[]).includes(String(raw))
+    ? (String(raw) as PartnerBillingKeyGroup)
+    : "payg";
+}
+
+function toPartnerView(
+  row: PartnerAccount,
+  user?: { email?: string | null; name?: string | null } | null,
+  activeApiKeys = 0,
+): PartnerAccountView {
+  return {
+    id: row.id,
+    userId: row.userId,
+    name: row.name,
+    email: user?.email ?? null,
+    userName: user?.name ?? null,
+    status: row.status,
+    billingKeyGroup: normalizeBillingKeyGroup(row.billingKeyGroup),
+    allowedModels: parseAllowedModels(row.allowedModels),
+    requestsPerMinute: Number(row.requestsPerMinute),
+    maxConcurrent: Number(row.maxConcurrent),
+    perUserRequestsPerMinute: Number(row.perUserRequestsPerMinute),
+    perUserMaxConcurrent: Number(row.perUserMaxConcurrent),
+    queueMaxSize: Number(row.queueMaxSize),
+    queueMaxWaitMs: Number(row.queueMaxWaitMs),
+    notes: row.notes,
+    activeApiKeys,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+// Partner auth cache. It is cleared whenever an admin changes a partner or key.
+const partnerAuthCache = new Map<string, { expiresAt: number; value: PartnerAuth | null }>();
+const PARTNER_AUTH_TTL_MS = 30_000;
+const PARTNER_AUTH_NEGATIVE_TTL_MS = 10_000;
+const partnerKeyTouchCache = new Map<number, number>();
+const PARTNER_KEY_TOUCH_INTERVAL_MS = 60_000;
+
+export function clearPartnerAuthCache() {
+  partnerAuthCache.clear();
+}
+
+export type PartnerAuth = {
+  partner: PartnerAccount;
+  apiKey: PartnerApiKey;
+  allowedModels: string[];
+  billingKeyGroup: PartnerBillingKeyGroup;
+};
+
+export function isPartnerKeySecret(secret: string | null | undefined): secret is string {
+  return Boolean(secret && secret.trim().startsWith(PARTNER_KEY_PREFIX));
+}
+
+export async function findPartnerByApiKey(secret: string): Promise<PartnerAuth | null> {
+  if (!isPartnerKeySecret(secret)) return null;
+  const normalized = secret.trim();
+  const cached = partnerAuthCache.get(normalized);
+  if (cached && Date.now() < cached.expiresAt) return cached.value;
+
+  const db = await getDb();
+  if (!db) return null;
+  const keyHash = hashApiKey(normalized);
+  const rows = await db
+    .select({ apiKey: partnerApiKeys, partner: partnerAccounts })
+    .from(partnerApiKeys)
+    .innerJoin(partnerAccounts, eq(partnerApiKeys.partnerId, partnerAccounts.id))
+    .where(and(eq(partnerApiKeys.keyHash, keyHash), eq(partnerApiKeys.status, "active")))
+    .limit(1);
+
+  const row = rows[0];
+  const value = row && row.partner.status === "active"
+    ? {
+        partner: row.partner,
+        apiKey: row.apiKey,
+        allowedModels: parseAllowedModels(row.partner.allowedModels),
+        billingKeyGroup: normalizeBillingKeyGroup(row.partner.billingKeyGroup),
+      }
+    : null;
+
+  if (partnerAuthCache.size > 2_000) partnerAuthCache.clear();
+  partnerAuthCache.set(normalized, {
+    expiresAt: Date.now() + (value ? PARTNER_AUTH_TTL_MS : PARTNER_AUTH_NEGATIVE_TTL_MS),
+    value,
+  });
+
+  if (value) {
+    const now = Date.now();
+    const last = partnerKeyTouchCache.get(value.apiKey.id) ?? 0;
+    if (now - last >= PARTNER_KEY_TOUCH_INTERVAL_MS) {
+      partnerKeyTouchCache.set(value.apiKey.id, now);
+      void db
+        .update(partnerApiKeys)
+        .set({ lastUsedAt: new Date() })
+        .where(eq(partnerApiKeys.id, value.apiKey.id))
+        .catch(() => undefined);
+    }
+  }
+  return value;
+}
+
+export async function listPartnerAccounts(): Promise<PartnerAccountView[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select({ partner: partnerAccounts, email: users.email, userName: users.name })
+    .from(partnerAccounts)
+    .leftJoin(users, eq(partnerAccounts.userId, users.id))
+    .orderBy(desc(partnerAccounts.createdAt));
+  const [keyCounts] = await Promise.all([
+    db
+      .select({ partnerId: partnerApiKeys.partnerId, count: sql<number>`count(*)` })
+      .from(partnerApiKeys)
+      .where(eq(partnerApiKeys.status, "active"))
+      .groupBy(partnerApiKeys.partnerId),
+  ]);
+  const countMap = new Map((keyCounts as Array<{ partnerId: number; count: number | string }>).map(row => [row.partnerId, Number(row.count)]));
+  return rows.map(row => toPartnerView(row.partner, { email: row.email, name: row.userName }, countMap.get(row.partner.id) ?? 0));
+}
+
+export async function createPartnerAccount(input: {
+  email: string;
+  name: string;
+  billingKeyGroup?: string;
+  allowedModels?: string[];
+  requestsPerMinute?: number;
+  maxConcurrent?: number;
+  perUserRequestsPerMinute?: number;
+  perUserMaxConcurrent?: number;
+  queueMaxSize?: number;
+  queueMaxWaitMs?: number;
+  notes?: string | null;
+}): Promise<{ ok: true; partner: PartnerAccountView } | { ok: false; code: string; message: string }> {
+  const db = await getDb();
+  if (!db) return { ok: false, code: "db_unavailable", message: "Database is unavailable." };
+  const email = input.email.trim().toLowerCase();
+  if (!email) return { ok: false, code: "invalid_email", message: "Email is required." };
+  const userRows = await db
+    .select({ id: users.id, email: users.email, name: users.name })
+    .from(users)
+    .where(sql`lower(${users.email}) = ${email}`)
+    .limit(1);
+  const user = userRows[0];
+  if (!user) return { ok: false, code: "user_not_found", message: "No Qronos account exists with that email." };
+  const existing = await db
+    .select({ id: partnerAccounts.id })
+    .from(partnerAccounts)
+    .where(eq(partnerAccounts.userId, user.id))
+    .limit(1);
+  if (existing[0]) {
+    return { ok: false, code: "already_partner", message: "This Qronos account is already a partner account." };
+  }
+  const allowedModels = input.allowedModels === undefined
+    ? defaultPartnerAllowedModels()
+    : normalizePartnerAllowedModels(input.allowedModels);
+  const limits = PARTNER_DEFAULT_LIMITS;
+  const [result] = await db.insert(partnerAccounts).values({
+    userId: user.id,
+    name: input.name.trim() || user.name || "Partner",
+    status: "active",
+    billingKeyGroup: normalizeBillingKeyGroup(input.billingKeyGroup),
+    allowedModels: JSON.stringify(allowedModels),
+    requestsPerMinute: clampInt(input.requestsPerMinute, limits.requestsPerMinute, 1, 100_000),
+    maxConcurrent: clampInt(input.maxConcurrent, limits.maxConcurrent, 1, 100_000),
+    perUserRequestsPerMinute: clampInt(input.perUserRequestsPerMinute, limits.perUserRequestsPerMinute, 1, 100_000),
+    perUserMaxConcurrent: clampInt(input.perUserMaxConcurrent, limits.perUserMaxConcurrent, 1, 100_000),
+    queueMaxSize: clampInt(input.queueMaxSize, limits.queueMaxSize, 0, 100_000),
+    queueMaxWaitMs: clampInt(input.queueMaxWaitMs, limits.queueMaxWaitMs, 0, 300_000),
+    notes: input.notes?.trim() || null,
+  });
+  clearPartnerAuthCache();
+  const insertedId = Number((result as any)?.insertId ?? 0);
+  const rows = insertedId > 0
+    ? await db.select().from(partnerAccounts).where(eq(partnerAccounts.id, insertedId)).limit(1)
+    : [];
+  const partner = rows[0];
+  if (!partner) return { ok: false, code: "create_failed", message: "Partner account was not created." };
+  return { ok: true, partner: toPartnerView(partner, { email: user.email, name: user.name }, 0) };
+}
+
+export async function updatePartnerAccount(input: {
+  partnerId: number;
+  name?: string;
+  status?: PartnerAccount["status"];
+  billingKeyGroup?: string;
+  allowedModels?: string[];
+  requestsPerMinute?: number;
+  maxConcurrent?: number;
+  perUserRequestsPerMinute?: number;
+  perUserMaxConcurrent?: number;
+  queueMaxSize?: number;
+  queueMaxWaitMs?: number;
+  notes?: string | null;
+}): Promise<PartnerAccountView | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const existingRows = await db.select().from(partnerAccounts).where(eq(partnerAccounts.id, input.partnerId)).limit(1);
+  const existing = existingRows[0];
+  if (!existing) return null;
+  const patch: Partial<typeof partnerAccounts.$inferInsert> = {};
+  if (input.name !== undefined) patch.name = input.name.trim() || existing.name;
+  if (input.status !== undefined) patch.status = input.status;
+  if (input.billingKeyGroup !== undefined) patch.billingKeyGroup = normalizeBillingKeyGroup(input.billingKeyGroup);
+  if (input.allowedModels !== undefined) patch.allowedModels = JSON.stringify(normalizePartnerAllowedModels(input.allowedModels));
+  if (input.requestsPerMinute !== undefined) patch.requestsPerMinute = clampInt(input.requestsPerMinute, existing.requestsPerMinute, 1, 100_000);
+  if (input.maxConcurrent !== undefined) patch.maxConcurrent = clampInt(input.maxConcurrent, existing.maxConcurrent, 1, 100_000);
+  if (input.perUserRequestsPerMinute !== undefined) patch.perUserRequestsPerMinute = clampInt(input.perUserRequestsPerMinute, existing.perUserRequestsPerMinute, 1, 100_000);
+  if (input.perUserMaxConcurrent !== undefined) patch.perUserMaxConcurrent = clampInt(input.perUserMaxConcurrent, existing.perUserMaxConcurrent, 1, 100_000);
+  if (input.queueMaxSize !== undefined) patch.queueMaxSize = clampInt(input.queueMaxSize, existing.queueMaxSize, 0, 100_000);
+  if (input.queueMaxWaitMs !== undefined) patch.queueMaxWaitMs = clampInt(input.queueMaxWaitMs, existing.queueMaxWaitMs, 0, 300_000);
+  if (input.notes !== undefined) patch.notes = input.notes?.trim() || null;
+  if (Object.keys(patch).length > 0) {
+    await db.update(partnerAccounts).set(patch).where(eq(partnerAccounts.id, input.partnerId));
+  }
+  clearPartnerAuthCache();
+  const updatedRows = await db
+    .select({ partner: partnerAccounts, email: users.email, userName: users.name })
+    .from(partnerAccounts)
+    .leftJoin(users, eq(partnerAccounts.userId, users.id))
+    .where(eq(partnerAccounts.id, input.partnerId))
+    .limit(1);
+  const row = updatedRows[0];
+  if (!row) return null;
+  const keys = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(partnerApiKeys)
+    .where(and(eq(partnerApiKeys.partnerId, input.partnerId), eq(partnerApiKeys.status, "active")));
+  return toPartnerView(row.partner, { email: row.email, name: row.userName }, Number(keys[0]?.count ?? 0));
+}
+
+function publicPartnerKey(row: PartnerApiKey): PartnerApiKeyView {
+  return {
+    id: row.id,
+    partnerId: row.partnerId,
+    label: row.label,
+    keyPrefix: row.keyPrefix,
+    status: row.status,
+    lastUsedAt: row.lastUsedAt,
+    revokedAt: row.revokedAt,
+    createdAt: row.createdAt,
+  };
+}
+
+export async function createPartnerApiKey(partnerId: number, label: string): Promise<{ key: string; record: PartnerApiKeyView } | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const partnerRows = await db.select({ id: partnerAccounts.id }).from(partnerAccounts).where(eq(partnerAccounts.id, partnerId)).limit(1);
+  if (!partnerRows[0]) return null;
+  const secret = `${PARTNER_KEY_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const keyPrefix = `${secret.slice(0, 18)}…`;
+  const keyHash = hashApiKey(secret);
+  await db.insert(partnerApiKeys).values({
+    partnerId,
+    label: label.trim() || "Partner key",
+    keyPrefix,
+    keyHash,
+  });
+  const created = await db.select().from(partnerApiKeys).where(eq(partnerApiKeys.keyHash, keyHash)).limit(1);
+  if (!created[0]) return null;
+  clearPartnerAuthCache();
+  return { key: secret, record: publicPartnerKey(created[0]) };
+}
+
+export async function listPartnerApiKeys(partnerId: number): Promise<PartnerApiKeyView[]> {
+  const db = await getDb();
+  if (!db) return [];
+  const rows = await db
+    .select()
+    .from(partnerApiKeys)
+    .where(eq(partnerApiKeys.partnerId, partnerId))
+    .orderBy(desc(partnerApiKeys.createdAt));
+  return rows.map(publicPartnerKey);
+}
+
+export async function revokePartnerApiKey(partnerId: number, keyId: number): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const result = await db
+    .update(partnerApiKeys)
+    .set({ status: "revoked", revokedAt: new Date() })
+    .where(and(eq(partnerApiKeys.id, keyId), eq(partnerApiKeys.partnerId, partnerId), eq(partnerApiKeys.status, "active")));
+  clearPartnerAuthCache();
+  return Number((result as any)?.[0]?.affectedRows ?? 0) > 0;
+}
+
+export async function getPartnerUsageSummary(partnerId: number, days = 30) {
+  const db = await getDb();
+  if (!db) return null;
+  const boundedDays = Math.min(90, Math.max(1, Math.trunc(days || 30)));
+  const start = new Date(Date.now() - boundedDays * 86_400_000);
+  const baseWhere = and(eq(usageEvents.partnerId, partnerId), gte(usageEvents.createdAt, start));
+
+  const [totalsRows, byModel, topUsers, daily] = await Promise.all([
+    db
+      .select({
+        requests: sql<number>`count(*)`,
+        totalTokens: sql<number>`coalesce(sum(${usageEvents.totalTokens}), 0)`,
+        chargeNanos: sql<number>`coalesce(sum(${usageEvents.chargeNanos}), 0)`,
+        errors: sql<number>`coalesce(sum(case when ${usageEvents.status} = 'provider_error' then 1 else 0 end), 0)`,
+      })
+      .from(usageEvents)
+      .where(baseWhere),
+    db
+      .select({
+        modelId: usageEvents.modelId,
+        requests: sql<number>`count(*)`,
+        totalTokens: sql<number>`coalesce(sum(${usageEvents.totalTokens}), 0)`,
+        chargeNanos: sql<number>`coalesce(sum(${usageEvents.chargeNanos}), 0)`,
+      })
+      .from(usageEvents)
+      .where(baseWhere)
+      .groupBy(usageEvents.modelId)
+      .orderBy(desc(sql`sum(${usageEvents.totalTokens})`)),
+    db
+      .select({
+        endUserId: usageEvents.partnerEndUserId,
+        requests: sql<number>`count(*)`,
+        totalTokens: sql<number>`coalesce(sum(${usageEvents.totalTokens}), 0)`,
+        chargeNanos: sql<number>`coalesce(sum(${usageEvents.chargeNanos}), 0)`,
+      })
+      .from(usageEvents)
+      .where(and(baseWhere, sql`${usageEvents.partnerEndUserId} is not null`))
+      .groupBy(usageEvents.partnerEndUserId)
+      .orderBy(desc(sql`count(*)`))
+      .limit(25),
+    db
+      .select({
+        day: sql<string>`date(${usageEvents.createdAt})`,
+        requests: sql<number>`count(*)`,
+        totalTokens: sql<number>`coalesce(sum(${usageEvents.totalTokens}), 0)`,
+        chargeNanos: sql<number>`coalesce(sum(${usageEvents.chargeNanos}), 0)`,
+      })
+      .from(usageEvents)
+      .where(baseWhere)
+      .groupBy(sql`date(${usageEvents.createdAt})`)
+      .orderBy(desc(sql`date(${usageEvents.createdAt})`))
+      .limit(boundedDays),
+  ]);
+
+  const totals = totalsRows[0] ?? { requests: 0, totalTokens: 0, chargeNanos: 0, errors: 0 };
+  return {
+    days: boundedDays,
+    totals: {
+      requests: Number((totals as any).requests ?? 0),
+      totalTokens: Number((totals as any).totalTokens ?? 0),
+      chargeNanos: Number((totals as any).chargeNanos ?? 0),
+      errors: Number((totals as any).errors ?? 0),
+    },
+    byModel: (byModel as any[]).map(row => ({
+      modelId: row.modelId,
+      requests: Number(row.requests ?? 0),
+      totalTokens: Number(row.totalTokens ?? 0),
+      chargeNanos: Number(row.chargeNanos ?? 0),
+    })),
+    topUsers: (topUsers as any[]).map(row => ({
+      endUserId: row.endUserId as string,
+      requests: Number(row.requests ?? 0),
+      totalTokens: Number(row.totalTokens ?? 0),
+      chargeNanos: Number(row.chargeNanos ?? 0),
+    })),
+    daily: (daily as any[]).map(row => ({
+      day: String(row.day),
+      requests: Number(row.requests ?? 0),
+      totalTokens: Number(row.totalTokens ?? 0),
+      chargeNanos: Number(row.chargeNanos ?? 0),
+    })),
+  };
+}

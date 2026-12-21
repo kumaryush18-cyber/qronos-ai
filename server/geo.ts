@@ -142,6 +142,43 @@ export async function getUserGeoRegistry(): Promise<Record<string, UserGeoEntry>
   return inMemoryGeoRegistry;
 }
 
+let geoFlushTimer: NodeJS.Timeout | null = null;
+let geoFlushInFlight: Promise<void> | null = null;
+let geoDirty = false;
+
+async function flushUserGeoRegistry(): Promise<void> {
+  if (geoFlushInFlight) return geoFlushInFlight;
+  geoFlushInFlight = (async () => {
+    try {
+      while (geoDirty) {
+        geoDirty = false;
+        const registry = inMemoryGeoRegistry ?? {};
+        const snapshot = JSON.stringify(registry);
+        const db = await getDb();
+        if (!db) return;
+        await db
+          .insert(platformSettings)
+          .values({
+            settingKey: USER_GEO_REGISTRY_KEY,
+            value: snapshot,
+            updatedAt: new Date(),
+          })
+          .onDuplicateKeyUpdate({
+            set: {
+              value: snapshot,
+              updatedAt: new Date(),
+            },
+          });
+      }
+    } catch (err) {
+      console.warn("[geo] Failed to persist user geo registry:", err);
+    } finally {
+      geoFlushInFlight = null;
+    }
+  })();
+  return geoFlushInFlight;
+}
+
 export async function recordUserGeo(userId: number, countryCode: string, countryName?: string): Promise<void> {
   if (!userId) return;
 
@@ -154,26 +191,12 @@ export async function recordUserGeo(userId: number, countryCode: string, country
     name,
     updatedAt: new Date().toISOString(),
   };
-
-  try {
-    const db = await getDb();
-    if (db) {
-      await db
-        .insert(platformSettings)
-        .values({
-          settingKey: USER_GEO_REGISTRY_KEY,
-          value: JSON.stringify(registry),
-          updatedAt: new Date(),
-        })
-        .onDuplicateKeyUpdate({
-          set: {
-            value: JSON.stringify(registry),
-            updatedAt: new Date(),
-          },
-        });
-    }
-  } catch (err) {
-    console.warn(`[geo] Failed to persist geo for user ${userId}:`, err);
+  geoDirty = true;
+  if (!geoFlushTimer) {
+    geoFlushTimer = setTimeout(() => {
+      geoFlushTimer = null;
+      void flushUserGeoRegistry();
+    }, 5000);
   }
 }
 

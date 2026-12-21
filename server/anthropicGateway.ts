@@ -30,6 +30,8 @@ import {
   recordSafetyAudit,
 } from "./db";
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
+import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
+import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId } from "./partnerGateway";
 import { resolveCountryFromRequest, recordUserGeo } from "./geo";
 import type { GlmPrivateToolContinuation } from "./glmToolContinuationVault";
 import { calculateCreditChargeNanos, normalizedBillableMaxOutputTokens, type PricingTier } from "./creditPricing";
@@ -1321,44 +1323,57 @@ export function registerAnthropicMessagesGateway(app: Express) {
     const client = resolveClientTag(req);
     const secret = anthropicApiKey(req);
     if (!secret) return respondError(res, requestId, 401, "authentication_error", "Send a Qronos AI key using the x-api-key or Bearer authorization header.");
-    const key = await findActiveApiKey(secret);
+    const partnerAuth = isPartnerKeySecret(secret) ? await findPartnerByApiKey(secret) : null;
+    let partnerEndUserId: string | null = null;
+    let key: any;
+    if (partnerAuth) {
+      partnerEndUserId = parsePartnerEndUserId(req);
+      if (!partnerEndUserId) {
+        return respondError(res, requestId, 400, "invalid_request_error", "Send the partner end-user id in the x-partner-user-id header.");
+      }
+      key = partnerGatewayKey(partnerAuth);
+    } else {
+      key = await findActiveApiKey(secret);
     if (!key) return respondError(res, requestId, 401, "authentication_error", "The supplied Qronos AI key is missing, invalid, or revoked.");
-
-    // Real-time GeoIP Detection: automatically detects country from client IP
-    const geo = resolveCountryFromRequest(req);
-    if (geo.countryCode && geo.countryCode !== "UN") {
-      void recordUserGeo(key.userId, geo.countryCode, geo.countryName);
     }
 
-    // Refresh daily 10M tokens if past midnight
-    void ensureDailyCodingTokens(key.userId);
+    if (!partnerAuth) {
+      // Real-time GeoIP Detection: automatically detects country from client IP
+      const geo = resolveCountryFromRequest(req);
+      if (geo.countryCode && geo.countryCode !== "UN") {
+        void recordUserGeo(key.userId, geo.countryCode, geo.countryName);
+      }
 
-    const isCliSession =
-      key.label === "Qronos CLI" ||
-      (key as any).keyGroup === "coding_plan" ||
-      Boolean(req.headers["x-client-version"]) ||
-      String(req.headers["user-agent"] || "").toLowerCase().includes("qronos");
-    if (!isCliSession && !(await isDiscordVerified(key.userId))) {
-      return respondError(
-        res,
-        requestId,
-        403,
-        "permission_error",
-        "Discord verification is required to use Qronos AI API endpoints. Please connect and verify your Discord membership at https://qronos.me/verify-discord to unlock API access."
-      );
+      // Refresh daily 10M tokens if past midnight
+      void ensureDailyCodingTokens(key.userId);
+
+      const isCliSession =
+        key.label === "Qronos CLI" ||
+        (key as any).keyGroup === "coding_plan" ||
+        Boolean(req.headers["x-client-version"]) ||
+        String(req.headers["user-agent"] || "").toLowerCase().includes("qronos");
+      if (!isCliSession && !(await isDiscordVerified(key.userId))) {
+        return respondError(
+          res,
+          requestId,
+          403,
+          "permission_error",
+          "Discord verification is required to use Qronos AI API endpoints. Please connect and verify your Discord membership at https://qronos.me/verify-discord to unlock API access."
+        );
+      }
+
+      const accountRate = checkAccountRateLimit(key.userId);
+      if (!accountRate.allowed) {
+        return respondError(
+          res,
+          requestId,
+          429,
+          "rate_limit_error",
+          `Account rate limit exceeded (maximum ${accountRate.limit} requests per minute). Please slow down and retry in ${accountRate.retryAfterSeconds}s.`
+        );
+      }
+
     }
-
-    const accountRate = checkAccountRateLimit(key.userId);
-    if (!accountRate.allowed) {
-      return respondError(
-        res,
-        requestId,
-        429,
-        "rate_limit_error",
-        `Account rate limit exceeded (maximum ${accountRate.limit} requests per minute). Please slow down and retry in ${accountRate.retryAfterSeconds}s.`
-      );
-    }
-
     if ((await getPlatformMaintenanceConfig()).enabled) {
       const maintenanceMsg = await getEffectivePlatformMaintenanceMessage(key.userId);
       return respondError(res, requestId, 503, "overloaded_error", maintenanceMsg);
@@ -1431,6 +1446,16 @@ export function registerAnthropicMessagesGateway(app: Express) {
       messages: withModelScopedGuidance(model, translatedMessages),
     };
     if (!(await isModelAvailable(model))) return respondError(res, requestId, 503, "api_error", "The requested model is temporarily unavailable. Retry shortly or choose another available model.");
+    if (partnerAuth && !partnerAuth.allowedModels.includes(String(model))) {
+      return respondError(res, requestId, 403, "permission_error", `This model is not enabled for partner '${partnerAuth.partner.name}'.`);
+    }
+    if (partnerAuth && partnerEndUserId) {
+      const slot = await acquirePartnerRequestSlot(res, partnerAuth, partnerEndUserId);
+      if (!slot.ok) {
+        res.setHeader("retry-after", String(slot.retryAfterSeconds));
+        return respondError(res, requestId, slot.status, slot.status === 429 ? "rate_limit_error" : "overloaded_error", slot.message);
+      }
+    }
 
     const rawKeyGroup = (key as any).keyGroup;
     const keyGroup = rawKeyGroup === "bundle" ? "payg" : (rawKeyGroup || "payg");
@@ -1439,7 +1464,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
 
     const modelAccess = await getModelAccess(model);
 
-    if (isTokenPlan && !modelAccess.isTokenPlan) {
+    if (!partnerAuth && isTokenPlan && !modelAccess.isTokenPlan) {
       return respondError(
         res,
         requestId,
@@ -1449,7 +1474,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       );
     }
 
-    if (keyGroup === "payg" && !modelAccess.isPayg) {
+    if (!partnerAuth && keyGroup === "payg" && !modelAccess.isPayg) {
       return respondError(
         res,
         requestId,
@@ -1461,7 +1486,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
 
     const userTier = await getUserTier(key.userId);
     const minTier = await getModelMinTier(model);
-    if (!isTierSufficient(userTier, minTier)) {
+    if (!partnerAuth && !isTierSufficient(userTier, minTier)) {
       const requiredName = USER_TIER_DISPLAY_NAMES[minTier] ?? minTier;
       const currentName = USER_TIER_DISPLAY_NAMES[userTier] ?? userTier;
       return respondError(
@@ -1474,9 +1499,9 @@ export function registerAnthropicMessagesGateway(app: Express) {
     }
 
     const ipHash = qronosRequestIpHash(req);
-    const quota = await getQuotaStatus(key.userId);
-    if (!quota) return respondError(res, requestId, 503, "api_error", "Account status is temporarily unavailable. Retry shortly.");
-    if (quota.suspended) return respondError(res, requestId, 403, "permission_error", "This account is currently suspended.");
+    const quota = partnerAuth ? { suspended: false } : await getQuotaStatus(key.userId);
+    if (!partnerAuth && !quota) return respondError(res, requestId, 503, "api_error", "Account status is temporarily unavailable. Retry shortly.");
+    if (quota?.suspended) return respondError(res, requestId, 403, "permission_error", "This account is currently suspended.");
 
     const userAgent = (req.headers["user-agent"] ?? "") as string;
     const isClaudeCli = isClaudeCodeRequest(req);

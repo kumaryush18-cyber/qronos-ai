@@ -64,6 +64,7 @@ import {
 import { OperationalControls } from "@/components/admin/controls/OperationalControls";
 
 import { ManagedProviderSelector } from "@/components/admin/providers/ManagedProviderSelector";
+import { PartnerSection } from "@/components/admin/partners/PartnerSection";
 import { Sonnet46ProviderBalancerPanel } from "@/components/admin/providers/ProvidersSection";
 import { AdminAccessRequestsSection } from "@/components/admin/requests/AdminAccessRequestsSection";
 import { AdminSafetyAuditSection } from "@/components/admin/safety/AdminSafetyAuditSection";
@@ -99,6 +100,7 @@ export type AdminSection =
   | "activity"
   | "qronos-cli"
   | "qronos-code"
+  | "partners"
   | "live"
   | "live-chat";
 
@@ -499,6 +501,7 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
             "activity",
             "qronos-cli",
             "qronos-code",
+            "partners",
             "live",
             "live-chat",
           ] as const
@@ -554,6 +557,8 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
               ? "Qronos CLI"
               : item === "qronos-code"
               ? "Qronos Code"
+              : item === "partners"
+              ? "Partners"
               : item === "live"
               ? "Live requests"
               : item === "live-chat"
@@ -736,6 +741,7 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
       {section === "qronos-code" && (
         <AdminClientPanel kind="code" />
       )}
+      {section === "partners" && <PartnerSection models={models} />}
       {section === "live" && (
         <div className="space-y-6">
           <LiveRequestLog />

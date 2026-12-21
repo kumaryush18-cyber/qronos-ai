@@ -69,6 +69,7 @@ import { decryptProviderRuntimeConfig, encryptProviderRuntimeConfig } from "./pr
 import { cached, bustCache, setCached } from "./memoryCache";
 import { QRONOS_REFERRAL_SIGNUP_TOKENS, QRONOS_REFERRAL_SIGNUP_INVITER_TOKENS, QRONOS_REFERRAL_SIGNUP_NEW_USER_TOKENS, QRONOS_REFERRAL_REWARD_NANOS, isSpecialReferralCampaignCode, normalizeReferralCode } from "../shared/referrals";
 import { getUserGeoRegistry, recordUserGeo } from "./geo";
+import { getPartnerRequestContext } from "./partnerContext";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _pool: mysql.Pool | null = null;
@@ -6849,6 +6850,7 @@ const API_KEY_TOUCH_CACHE = new Map<number, number>();
 const API_KEY_TOUCH_INTERVAL_MS = 60_000;
 
 export async function touchApiKey(apiKeyId: number) {
+  if (!apiKeyId) return;
   const now = Date.now();
   const last = API_KEY_TOUCH_CACHE.get(apiKeyId);
   if (last && now - last < API_KEY_TOUCH_INTERVAL_MS) {
@@ -7062,6 +7064,9 @@ export async function recordUsage(input: {
   provider?: string;
   isMultimodal?: boolean;
   reasoningReturned?: boolean;
+  partnerId?: number | null;
+  partnerEndUserId?: string | null;
+  partnerApiKeyId?: number | null;
 }) {
   const inputTokens = input.inputTokens ?? 0;
   const outputTokens = input.outputTokens ?? 0;
@@ -7096,8 +7101,10 @@ export async function recordUsage(input: {
   const ttftMs = input.ttftMs ?? null;
   const stopReason = input.stopReason ?? (outcome === "success" ? "end_turn" : "none");
 
+  const partnerContext = getPartnerRequestContext();
   _pendingUsageEvents.push({
     ...input,
+    apiKeyId: input.apiKeyId ?? null,
     provider,
     inputTokens,
     outputTokens,
@@ -7108,6 +7115,9 @@ export async function recordUsage(input: {
     stopReason,
     ttftMs,
     durationMs,
+    partnerId: input.partnerId ?? partnerContext.partnerId ?? null,
+    partnerEndUserId: input.partnerEndUserId ?? partnerContext.partnerEndUserId ?? null,
+    partnerApiKeyId: input.partnerApiKeyId ?? partnerContext.partnerApiKeyId ?? null,
   });
 
   const rollupKey = `${input.userId}:${input.apiKeyId ?? 0}:${day.toISOString().slice(0, 10)}:${input.modelId}`;
@@ -8687,11 +8697,19 @@ export async function dismissCreditGiveawayNotification(input: { userId: number;
  * Automatically refreshes the user's daily CLI coding plan allowance to 10M tokens at 12:00 AM (midnight) every day.
  * Any leftover is refreshed back to 10,000,000 tokens once per calendar day.
  */
+const dailyCodingRefreshMemory = new Set<string>();
+const dailyCodingRefreshInflight = new Map<string, Promise<void>>();
+
 export async function ensureDailyCodingTokens(userId: number): Promise<void> {
   const db = await getDb();
   if (!db) return;
   const todayStr = utcUsageDate();
-  const refId = `daily_cli_refresh:${todayStr}:${userId}`;
+  const dayKey = todayStr.toISOString().slice(0, 10);
+  const refId = `daily_cli_refresh:${dayKey}:${userId}`;
+  if (dailyCodingRefreshMemory.has(refId)) return;
+  const inflight = dailyCodingRefreshInflight.get(refId);
+  if (inflight) return inflight;
+  const task = (async () => {
 
   // Check if this account was already refreshed today
   const existingRefresh = (
@@ -8736,6 +8754,14 @@ export async function ensureDailyCodingTokens(userId: number): Promise<void> {
     if (err?.code !== "ER_DUP_ENTRY") {
       console.warn(`[Daily Refresh] Race or warning for user #${userId}:`, err?.message || err);
     }
+  }
+  dailyCodingRefreshMemory.add(refId);
+  })();
+  dailyCodingRefreshInflight.set(refId, task);
+  try {
+    await task;
+  } finally {
+    dailyCodingRefreshInflight.delete(refId);
   }
 }
 

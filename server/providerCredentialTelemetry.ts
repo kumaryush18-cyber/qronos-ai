@@ -93,6 +93,78 @@ export function acquireProviderSlotConcurrency(providerSlug: CredentialTelemetry
   };
 }
 
+const providerSlotWaiters = new Map<string, Array<{
+  resolve: any;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+  settled: boolean;
+}>>();
+
+function providerKeyMaxConcurrent() {
+  const value = Number(process.env.QRONOS_PROVIDER_KEY_MAX_CONCURRENT ?? 50);
+  return Number.isFinite(value) && value >= 1 ? Math.trunc(value) : 50;
+}
+
+function providerQueueWaitMs() {
+  const value = Number(process.env.QRONOS_PROVIDER_QUEUE_WAIT_MS ?? 10_000);
+  return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 10_000;
+}
+
+function makeSlotRelease(providerSlug: CredentialTelemetryProvider, slot: number) {
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const perf = performanceFor(providerSlug, slot);
+    perf.activeRequests = Math.max(0, perf.activeRequests - 1);
+    const waiters = providerSlotWaiters.get(slotKey(providerSlug, slot));
+    if (!waiters?.length) return;
+    while (perf.activeRequests < providerKeyMaxConcurrent() && waiters.length > 0) {
+      const waiter = waiters.shift()!;
+      if (waiter.settled) continue;
+      waiter.settled = true;
+      clearTimeout(waiter.timer);
+      perf.activeRequests += 1;
+      waiter.resolve(makeSlotRelease(providerSlug, slot));
+    }
+    if (!waiters.length) providerSlotWaiters.delete(slotKey(providerSlug, slot));
+  };
+}
+
+/**
+ * Async provider-key lease with a hard per-key concurrency cap and a bounded wait queue.
+ * Phase 1 uses in-process counters; move to Redis before multiple app replicas.
+ */
+export async function acquireProviderSlotLease(
+  providerSlug: CredentialTelemetryProvider,
+  slot: number,
+): Promise<() => void> {
+  const perf = performanceFor(providerSlug, slot);
+  if (perf.activeRequests < providerKeyMaxConcurrent()) {
+    perf.activeRequests += 1;
+    return makeSlotRelease(providerSlug, slot);
+  }
+  const key = slotKey(providerSlug, slot);
+  const waiters = providerSlotWaiters.get(key) ?? [];
+  providerSlotWaiters.set(key, waiters);
+  return await new Promise((resolve, reject) => {
+    const waiter = {
+      resolve,
+      reject,
+      settled: false,
+      timer: setTimeout(() => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        const index = waiters.indexOf(waiter);
+        if (index >= 0) waiters.splice(index, 1);
+        if (!waiters.length) providerSlotWaiters.delete(key);
+        reject(new Error("Provider concurrency queue wait timed out"));
+      }, providerQueueWaitMs()),
+    };
+    waiters.push(waiter);
+  });
+}
+
 /** Gets the current in-flight concurrent requests for a specific key slot. */
 export function getProviderSlotConcurrency(providerSlug: CredentialTelemetryProvider, slot: number): number {
   return performanceFor(providerSlug, slot).activeRequests;

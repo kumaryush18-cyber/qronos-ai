@@ -123,6 +123,11 @@ jobs:
             else
               echo "::warning::client telemetry schema was not applied; the client tabs stay empty until it is"
             fi
+            if docker compose run --rm --no-deps app node scripts/ensure-partner-tables.mjs; then
+              echo "✅ partner schema ready"
+            else
+              echo "::warning::partner schema was not applied; partner endpoints stay unavailable until it is"
+            fi
             docker compose up -d --remove-orphans
             docker image prune -f
             echo "✅ Deployment completed successfully!"
