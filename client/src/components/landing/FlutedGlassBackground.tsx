@@ -117,7 +117,7 @@ export function FlutedGlassBackground({ className = "", ribs = 38 }: FlutedGlass
         col.b = texture2D(uTex, suv - vec2(ca / aspect, 0.0)).b;
 
         // Moody sage-green cinematic grade from the reference
-        col = pow(max(col, 0.0), vec3(1.65)) * vec3(0.82, 0.88, 1.08);
+        col = pow(max(col, 0.0), vec3(1.18)) * vec3(0.95, 0.98, 1.08) * 1.38;
         col *= mix(1.0, 0.82, smoothstep(0.64, 1.0, uv.y));
 
         // Rib glass shading: dark seam, cylindrical falloff, soft specular sheen

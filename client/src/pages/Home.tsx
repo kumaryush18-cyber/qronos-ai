@@ -612,10 +612,10 @@ export default function Home() {
       <div className="relative isolate">
         <div className="pointer-events-none sticky top-0 z-0 h-screen w-full overflow-hidden">
           <FlutedGlassBackground className="absolute inset-0" />
-          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(2,5,3,0.32)_0%,rgba(2,5,3,0.5)_45%,rgba(2,5,3,0.62)_100%)]" />
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.35)_78%,rgba(0,0,0,0.6)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/28 via-black/5 to-black/12" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/30 via-transparent to-black/10" />
         </div>
-        <div className="relative z-10 bg-[#010101]/45 -mt-[100vh]">
+        <div className="relative z-10 bg-[#020403]/5 -mt-[100vh]">
 
       {/* =========================================================
           FEATURES — stateful execution, live schedule preview
@@ -962,7 +962,7 @@ export default function Home() {
       {/* =========================================================
           FOOTER
       ========================================================= */}
-      <footer className="relative bg-[#020403]/35 backdrop-blur-[1px] border-t border-white/10">
+      <footer className="fluted-footer relative bg-transparent border-t border-white/10">
         <div className="mx-auto max-w-[1344px] px-4 sm:px-6 md:px-8 lg:px-12 py-14">
           <div className="flex flex-col gap-10 md:flex-row md:justify-between">
             <div className="max-w-sm">
