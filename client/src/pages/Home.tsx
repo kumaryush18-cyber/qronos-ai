@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { PublicNav } from "@/components/PublicNav";
 import { QronosGlyph } from "@/components/QronosGlyph";
-import { VortexHourglass } from "@/components/VortexHourglass";
+import { FlutedGlassBackground } from "@/components/landing/FlutedGlassBackground";
 import { StarButton } from "@/components/StarButton";
 import { StarBorderCard } from "@/components/StarBorderCard";
 import { QRONOS_MODELS } from "@/lib/modelCatalogue";
@@ -515,16 +515,11 @@ export default function Home() {
           HERO — full-bleed vortex canvas, centered copy
       ========================================================= */}
       <section className="relative min-h-screen flex flex-col justify-center items-start overflow-hidden bg-[#010101]">
-        <div className="absolute inset-y-0 left-1/2 z-0 w-full max-w-[1344px] -translate-x-1/2 overflow-hidden sm:w-[calc(100%-2rem)] lg:w-[calc(100%-3.5rem)]">
-          <VortexHourglass
-            background="#010101"
-            lineOptions={{ color: "#ffffff", glow: 10 }}
-            dotOptions={{ color: "#ffffff", glow: 10 }}
-            cometOptions={{ color: "#eca8d6", glow: 6 }}
-            repel
-          />
-          <div className="absolute inset-0 pointer-events-none bg-gradient-to-r from-[#010101]/70 via-[#010101]/30 to-transparent" />
-          <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-[#010101]/20 via-transparent to-[#010101]/60" />
+        <div className="absolute inset-0 z-0 overflow-hidden">
+          <FlutedGlassBackground className="absolute inset-0" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(1,1,1,0.42)_0%,rgba(1,1,1,0.2)_34%,rgba(1,1,1,0.62)_72%,rgba(1,1,1,0.94)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#010101]/55 via-[#010101]/10 to-[#010101]" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#010101]/45 via-transparent to-[#010101]/35" />
         </div>
 
         <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 py-28 sm:px-8 sm:py-32 lg:px-14 lg:py-40">
