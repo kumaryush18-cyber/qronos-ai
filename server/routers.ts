@@ -192,6 +192,8 @@ import {
   listPartnerApiKeys,
   revokePartnerApiKey,
   getPartnerUsageSummary,
+  generatePartnerSigningSecret,
+  disablePartnerSignature,
 } from "./partners";
 import {
   getDiscordBotLiveStatus,
@@ -2039,6 +2041,32 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         const summary = await getPartnerUsageSummary(input.partnerId, input.days);
         if (!summary) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Partner usage is temporarily unavailable" });
         return summary;
+      }),
+    generatePartnerSigningSecret: adminProcedure
+      .input(z.object({ partnerId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const generated = await generatePartnerSigningSecret(input.partnerId);
+        if (!generated) throw new TRPCError({ code: "NOT_FOUND", message: "Partner account not found" });
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: "partner.signature_secret.rotated",
+          entityType: "partner_account",
+          entityId: String(input.partnerId),
+        });
+        return generated;
+      }),
+    disablePartnerSignature: adminProcedure
+      .input(z.object({ partnerId: z.number().int().positive() }))
+      .mutation(async ({ ctx, input }) => {
+        const updated = await disablePartnerSignature(input.partnerId);
+        if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Partner account not found" });
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: "partner.signature.disabled",
+          entityType: "partner_account",
+          entityId: String(input.partnerId),
+        });
+        return { success: true } as const;
       }),
     flags: adminProcedure.query(() => listOpenFlags()),
     accessRequests: adminProcedure

@@ -31,7 +31,7 @@ import {
 } from "./db";
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
-import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId } from "./partnerGateway";
+import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
 import { resolveCountryFromRequest, recordUserGeo } from "./geo";
 import type { GlmPrivateToolContinuation } from "./glmToolContinuationVault";
 import { calculateCreditChargeNanos, normalizedBillableMaxOutputTokens, type PricingTier } from "./creditPricing";
@@ -1330,6 +1330,10 @@ export function registerAnthropicMessagesGateway(app: Express) {
       partnerEndUserId = parsePartnerEndUserId(req);
       if (!partnerEndUserId) {
         return respondError(res, requestId, 400, "invalid_request_error", "Send the partner end-user id in the x-partner-user-id header.");
+      }
+      const signature = verifyPartnerRequestSignature(req, partnerAuth, partnerEndUserId);
+      if (!signature.ok) {
+        return respondError(res, requestId, 401, "authentication_error", signature.message);
       }
       key = partnerGatewayKey(partnerAuth);
     } else {

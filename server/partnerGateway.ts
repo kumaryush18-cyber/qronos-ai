@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import { findPartnerByApiKey, isPartnerKeySecret, type PartnerAuth } from "./partners";
 import { partnerLimiter } from "./partnerLimiter";
@@ -35,6 +36,36 @@ export function parsePartnerEndUserId(req: Request): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   const trimmed = typeof value === "string" ? value.trim() : "";
   return END_USER_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+export function verifyPartnerRequestSignature(
+  req: Request,
+  auth: PartnerAuth,
+  endUserId: string,
+): { ok: true } | { ok: false; message: string } {
+  if (!auth.partner.requireSignature) return { ok: true };
+  if (!auth.signingSecret) return { ok: false, message: "Partner signing secret is not configured." };
+  const rawTimestamp = req.headers["x-partner-timestamp"];
+  const rawSignature = req.headers["x-partner-signature"];
+  const timestampText = Array.isArray(rawTimestamp) ? rawTimestamp[0] : rawTimestamp;
+  const signatureText = Array.isArray(rawSignature) ? rawSignature[0] : rawSignature;
+  const timestamp = Number(timestampText);
+  if (!timestampText || !Number.isInteger(timestamp)) {
+    return { ok: false, message: "Send x-partner-timestamp in unix seconds." };
+  }
+  if (Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) {
+    return { ok: false, message: "Partner request timestamp is too old." };
+  }
+  if (typeof signatureText !== "string" || !/^[a-f0-9]{64}$/i.test(signatureText)) {
+    return { ok: false, message: "Send a valid x-partner-signature." };
+  }
+  const expected = createHmac("sha256", auth.signingSecret).update(`${timestamp}.${endUserId}`).digest("hex");
+  const a = Buffer.from(signatureText.toLowerCase(), "hex");
+  const b = Buffer.from(expected, "hex");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    return { ok: false, message: "Partner signature is invalid." };
+  }
+  return { ok: true };
 }
 
 export function partnerGatewayKey(auth: PartnerAuth): any {

@@ -10,6 +10,7 @@ import {
   type PartnerApiKey,
 } from "../drizzle/schema";
 import { QRONOS_MODEL_CATALOGUE } from "./modelCatalogue";
+import { decryptProviderRuntimeConfig, encryptProviderRuntimeConfig } from "./providerRuntimeConfigVault";
 
 export const PARTNER_KEY_PREFIX = "qr_pt_";
 
@@ -34,6 +35,8 @@ export type PartnerAccountView = {
   status: PartnerAccount["status"];
   billingKeyGroup: PartnerBillingKeyGroup;
   allowedModels: string[];
+  requireSignature: boolean;
+  hasSigningSecret: boolean;
   requestsPerMinute: number;
   maxConcurrent: number;
   perUserRequestsPerMinute: number;
@@ -111,6 +114,8 @@ function toPartnerView(
     status: row.status,
     billingKeyGroup: normalizeBillingKeyGroup(row.billingKeyGroup),
     allowedModels: parseAllowedModels(row.allowedModels),
+    requireSignature: Boolean((row as any).requireSignature),
+    hasSigningSecret: Boolean(row.signingSecretEncrypted),
     requestsPerMinute: Number(row.requestsPerMinute),
     maxConcurrent: Number(row.maxConcurrent),
     perUserRequestsPerMinute: Number(row.perUserRequestsPerMinute),
@@ -138,8 +143,10 @@ export function clearPartnerAuthCache() {
 export type PartnerAuth = {
   partner: PartnerAccount;
   apiKey: PartnerApiKey;
+
   allowedModels: string[];
   billingKeyGroup: PartnerBillingKeyGroup;
+  signingSecret: string | null;
 };
 
 export function isPartnerKeySecret(secret: string | null | undefined): secret is string {
@@ -163,12 +170,23 @@ export async function findPartnerByApiKey(secret: string): Promise<PartnerAuth |
     .limit(1);
 
   const row = rows[0];
+  let signingSecret: string | null = null;
+  if (row?.partner.signingSecretEncrypted) {
+    try {
+      const encrypted = JSON.parse(row.partner.signingSecretEncrypted) as { ciphertext: string; iv: string; authTag: string };
+      const decrypted = decryptProviderRuntimeConfig(encrypted) as { secret?: unknown };
+      if (typeof decrypted?.secret === "string" && decrypted.secret) signingSecret = decrypted.secret;
+    } catch {
+      signingSecret = null;
+    }
+  }
   const value = row && row.partner.status === "active"
     ? {
         partner: row.partner,
         apiKey: row.apiKey,
         allowedModels: parseAllowedModels(row.partner.allowedModels),
         billingKeyGroup: normalizeBillingKeyGroup(row.partner.billingKeyGroup),
+        signingSecret,
       }
     : null;
 
@@ -340,7 +358,7 @@ export async function createPartnerApiKey(partnerId: number, label: string): Pro
   if (!db) return null;
   const partnerRows = await db.select({ id: partnerAccounts.id }).from(partnerAccounts).where(eq(partnerAccounts.id, partnerId)).limit(1);
   if (!partnerRows[0]) return null;
-  const secret = `${PARTNER_KEY_PREFIX}${randomBytes(32).toString("base64url")}`;
+  const secret = randomBytes(32).toString("base64url");
   const keyPrefix = `${secret.slice(0, 18)}…`;
   const keyHash = hashApiKey(secret);
   await db.insert(partnerApiKeys).values({
@@ -364,6 +382,32 @@ export async function listPartnerApiKeys(partnerId: number): Promise<PartnerApiK
     .where(eq(partnerApiKeys.partnerId, partnerId))
     .orderBy(desc(partnerApiKeys.createdAt));
   return rows.map(publicPartnerKey);
+}
+
+export async function generatePartnerSigningSecret(partnerId: number): Promise<{ secret: string } | null> {
+  const db = await getDb();
+  if (!db) return null;
+  const rows = await db.select({ id: partnerAccounts.id }).from(partnerAccounts).where(eq(partnerAccounts.id, partnerId)).limit(1);
+  if (!rows[0]) return null;
+  const secret = `qr_sig_${randomBytes(32).toString("base64url")}`;
+  const encrypted = encryptProviderRuntimeConfig({ secret });
+  await db
+    .update(partnerAccounts)
+    .set({ requireSignature: true, signingSecretEncrypted: JSON.stringify(encrypted) })
+    .where(eq(partnerAccounts.id, partnerId));
+  clearPartnerAuthCache();
+  return { secret };
+}
+
+export async function disablePartnerSignature(partnerId: number): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const result = await db
+    .update(partnerAccounts)
+    .set({ requireSignature: false, signingSecretEncrypted: null })
+    .where(eq(partnerAccounts.id, partnerId));
+  clearPartnerAuthCache();
+  return Number((result as any)?.[0]?.affectedRows ?? 0) > 0;
 }
 
 export async function revokePartnerApiKey(partnerId: number, keyId: number): Promise<boolean> {

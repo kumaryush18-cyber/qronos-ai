@@ -259,6 +259,8 @@ export const partnerAccounts = mysqlTable(
     status: mysqlEnum("status", ["active", "paused", "blocked"]).default("active").notNull(),
     billingKeyGroup: varchar("billingKeyGroup", { length: 32 }).default("payg").notNull(),
     allowedModels: text("allowedModels").notNull(),
+    requireSignature: boolean("requireSignature").default(false).notNull(),
+    signingSecretEncrypted: text("signingSecretEncrypted"),
     requestsPerMinute: int("requestsPerMinute").default(6000).notNull(),
     maxConcurrent: int("maxConcurrent").default(200).notNull(),
     perUserRequestsPerMinute: int("perUserRequestsPerMinute").default(60).notNull(),

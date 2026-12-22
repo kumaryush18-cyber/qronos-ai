@@ -84,7 +84,7 @@ import {
 } from "./db";
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
-import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId } from "./partnerGateway";
+import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
 import { getEffectiveModelPricing } from "./creditPricing";
 import { getSolPriceUsd } from "./solanaPayGateway";
 import { getWhopPaygCheckoutUrl, getWhopTokenPlanCheckoutUrl } from "@shared/paymentTiers";
@@ -5656,6 +5656,10 @@ export function registerOpenAiGateway(app: Express) {
       partnerEndUserId = parsePartnerEndUserId(req);
       if (!partnerEndUserId) {
         return errorResponse(res, requestId, 400, "Send the partner end-user id in the x-partner-user-id header.", "partner_user_required");
+      }
+      const signature = verifyPartnerRequestSignature(req, partnerAuth, partnerEndUserId);
+      if (!signature.ok) {
+        return errorResponse(res, requestId, 401, signature.message, "partner_signature_invalid");
       }
       key = partnerGatewayKey(partnerAuth);
     } else {

@@ -29,6 +29,8 @@ const PARTNER_ACCOUNTS = `CREATE TABLE IF NOT EXISTS \`partner_accounts\` (
   \`status\` enum('active','paused','blocked') NOT NULL DEFAULT 'active',
   \`billingKeyGroup\` varchar(32) NOT NULL DEFAULT 'payg',
   \`allowedModels\` text NOT NULL,
+  \`requireSignature\` boolean NOT NULL DEFAULT false,
+  \`signingSecretEncrypted\` text,
   \`requestsPerMinute\` int NOT NULL DEFAULT 6000,
   \`maxConcurrent\` int NOT NULL DEFAULT 200,
   \`perUserRequestsPerMinute\` int NOT NULL DEFAULT 60,
@@ -99,6 +101,16 @@ try {
     notes.push("partner_api_keys created");
   } else {
     notes.push("partner_api_keys already there");
+  }
+
+  for (const [column, definition] of [
+    ["requireSignature", "boolean NOT NULL DEFAULT false"],
+    ["signingSecretEncrypted", "text NULL"],
+  ]) {
+    if (!(await columnExists(conn, "partner_accounts", column))) {
+      await conn.query(`ALTER TABLE \`partner_accounts\` ADD COLUMN \`${column}\` ${definition}`);
+      notes.push(`partner_accounts.${column} added`);
+    }
   }
 
   for (const [column, definition] of [
