@@ -122,6 +122,8 @@ export async function acquirePartnerRequestSlot(
     partnerId: auth.partner.id,
     partnerApiKeyId: auth.apiKey.id,
     partnerEndUserId: endUserId,
+    partnerName: auth.partner.name,
+    partnerBillingKeyGroup: auth.billingKeyGroup,
   });
   let released = false;
   const release = () => {

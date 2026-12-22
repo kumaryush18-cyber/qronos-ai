@@ -35,6 +35,8 @@ type KeyView = {
   partnerId: number;
   label: string;
   keyPrefix: string;
+  billingKeyGroup: "payg" | "token_plan" | "coding_plan";
+  billingKeyGroupOverride: "payg" | "token_plan" | "coding_plan" | null;
   status: "active" | "revoked";
   lastUsedAt: string | Date | null;
   revokedAt: string | Date | null;
@@ -64,7 +66,8 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
   const [createName, setCreateName] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [keyLabel, setKeyLabel] = useState("Server key");
-  const [createdKey, setCreatedKey] = useState<{ label: string; key: string; copied?: boolean } | null>(null);
+  const [keyBillingGroup, setKeyBillingGroup] = useState<"payg" | "token_plan">("payg");
+  const [createdKey, setCreatedKey] = useState<{ label: string; key: string; billingKeyGroup?: string; copied?: boolean } | null>(null);
   const [createdSigningSecret, setCreatedSigningSecret] = useState<{ secret: string; copied?: boolean } | null>(null);
 
   useEffect(() => {
@@ -75,6 +78,7 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
 
   useEffect(() => {
     if (!selected) return;
+    setKeyBillingGroup(selected.billingKeyGroup === "payg" ? "payg" : "token_plan");
     setForm({
       name: selected.name,
       status: selected.status,
@@ -130,7 +134,11 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
 
   const createKeyMutation = trpc.admin.createPartnerApiKey.useMutation({
     onSuccess: (result: any) => {
-      setCreatedKey({ label: result.record?.label || keyLabel, key: result.key });
+      setCreatedKey({
+        label: result.record?.label || keyLabel,
+        key: result.key,
+        billingKeyGroup: result.record?.billingKeyGroup,
+      });
       toast.success("Partner API key created. Copy it now; it will not be shown again.");
       setKeyLabel("Server key");
       refresh();
@@ -319,7 +327,7 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
                 </select>
               </label>
               <label className="space-y-1 text-xs text-[#b7b8c7]">
-                <span>Billing source</span>
+                <span>Default billing source</span>
                 <select
                   value={form.billingKeyGroup}
                   onChange={event => setForm({ ...form, billingKeyGroup: event.target.value as PartnerView["billingKeyGroup"] })}
@@ -434,14 +442,26 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-bold text-white">Partner API keys</p>
-                <p className="mt-1 text-xs text-[#9495a7]">The partner sends this key as Bearer token and sends each end user in <code>x-partner-user-id</code>.</p>
+                <p className="mt-1 text-xs text-[#9495a7]">
+                  The partner sends this key as Bearer token and sends each end user in <code>x-partner-user-id</code>.
+                  Each key chooses its own billing source: create one PAYG key and one Token Plan key to use both balances.
+                </p>
               </div>
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
               <Input value={keyLabel} onChange={event => setKeyLabel(event.target.value)} placeholder="Key label" className="max-w-xs" />
+              <select
+                value={keyBillingGroup}
+                onChange={event => setKeyBillingGroup(event.target.value as "payg" | "token_plan")}
+                className="h-9 rounded-md border border-white/10 bg-black/40 px-2 text-xs text-white"
+                aria-label="Partner key billing source"
+              >
+                <option value="payg">PAYG balance</option>
+                <option value="token_plan">Token Plan (coding tokens)</option>
+              </select>
               <Button
-                onClick={() => createKeyMutation.mutate({ partnerId: selected.id, label: keyLabel.trim() || "Partner key" })}
+                onClick={() => createKeyMutation.mutate({ partnerId: selected.id, label: keyLabel.trim() || "Partner key", billingKeyGroup: keyBillingGroup })}
                 disabled={createKeyMutation.isPending}
               >
                 <KeyRound size={14} className="mr-1" /> Create key
@@ -454,6 +474,7 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
                 <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
                   <tr>
                     <th className="px-3 py-2">Label</th>
+                    <th className="px-3 py-2">Billing</th>
                     <th className="px-3 py-2">Prefix</th>
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2">Last used</th>
@@ -465,6 +486,12 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
                   {keys.map(key => (
                     <tr key={key.id} className="border-t border-white/5">
                       <td className="px-3 py-2 text-white">{key.label}</td>
+                      <td className="px-3 py-2">
+                        <Badge className={key.billingKeyGroup === "payg" ? "border-0 bg-sky-500/15 text-sky-300" : "border-0 bg-violet-500/15 text-violet-300"}>
+                          {key.billingKeyGroup === "payg" ? "PAYG" : "Token Plan"}
+                          {!key.billingKeyGroupOverride ? " · default" : ""}
+                        </Badge>
+                      </td>
                       <td className="px-3 py-2 font-mono text-[11px] text-[#b7b8c7]">{key.keyPrefix}</td>
                       <td className="px-3 py-2">
                         <Badge className={key.status === "active" ? "border-0 bg-emerald-500/15 text-emerald-300" : "border-0 bg-rose-500/15 text-rose-300"}>
@@ -492,7 +519,7 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
                     </tr>
                   ))}
                   {keys.length === 0 && (
-                    <tr><td colSpan={6} className="px-3 py-6 text-center text-[#858697]">No partner API keys yet.</td></tr>
+                    <tr><td colSpan={7} className="px-3 py-6 text-center text-[#858697]">No partner API keys yet.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -587,7 +614,9 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
               This key is shown only once. Copy it and keep it safe. This dialog stays open until you confirm you copied it.
             </p>
             <div className="mt-4 rounded-xl border border-white/10 bg-black/50 p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#858697]">{createdKey.label}</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-[#858697]">
+                {createdKey.label} · {createdKey.billingKeyGroup === "payg" ? "PAYG" : "Token Plan"}
+              </p>
               <textarea
                 readOnly
                 value={createdKey.key}

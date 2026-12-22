@@ -2012,16 +2012,27 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
       .input(z.object({ partnerId: z.number().int().positive() }))
       .query(({ input }) => listPartnerApiKeys(input.partnerId)),
     createPartnerApiKey: adminProcedure
-      .input(z.object({ partnerId: z.number().int().positive(), label: z.string().trim().min(1).max(100).default("Partner key") }))
+      .input(
+        z.object({
+          partnerId: z.number().int().positive(),
+          label: z.string().trim().min(1).max(100).default("Partner key"),
+          billingKeyGroup: z.enum(["payg", "token_plan", "coding_plan"]).optional(),
+        })
+      )
       .mutation(async ({ ctx, input }) => {
-        const created = await createPartnerApiKey(input.partnerId, input.label);
+        const created = await createPartnerApiKey(input.partnerId, input.label, input.billingKeyGroup);
         if (!created) throw new TRPCError({ code: "NOT_FOUND", message: "Partner account not found" });
         await writeAuditEvent({
           actorUserId: ctx.user.id,
           action: "partner.api_key.created",
           entityType: "partner_api_key",
           entityId: String(created.record.id),
-          metadata: { partnerId: input.partnerId, label: created.record.label, keyPrefix: created.record.keyPrefix },
+          metadata: {
+            partnerId: input.partnerId,
+            label: created.record.label,
+            keyPrefix: created.record.keyPrefix,
+            billingKeyGroup: created.record.billingKeyGroup,
+          },
         });
         return created;
       }),

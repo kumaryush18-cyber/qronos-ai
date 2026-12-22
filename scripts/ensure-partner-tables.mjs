@@ -52,6 +52,7 @@ const PARTNER_API_KEYS = `CREATE TABLE IF NOT EXISTS \`partner_api_keys\` (
   \`label\` varchar(100) NOT NULL,
   \`keyPrefix\` varchar(32) NOT NULL,
   \`keyHash\` varchar(128) NOT NULL,
+  \`billingKeyGroup\` varchar(32) NULL,
   \`status\` enum('active','revoked') NOT NULL DEFAULT 'active',
   \`lastUsedAt\` timestamp NULL,
   \`revokedAt\` timestamp NULL,
@@ -110,6 +111,15 @@ try {
     if (!(await columnExists(conn, "partner_accounts", column))) {
       await conn.query(`ALTER TABLE \`partner_accounts\` ADD COLUMN \`${column}\` ${definition}`);
       notes.push(`partner_accounts.${column} added`);
+    }
+  }
+
+  for (const [column, definition] of [
+    ["billingKeyGroup", "varchar(32) NULL"],
+  ]) {
+    if (!(await columnExists(conn, "partner_api_keys", column))) {
+      await conn.query(`ALTER TABLE \`partner_api_keys\` ADD COLUMN \`${column}\` ${definition}`);
+      notes.push(`partner_api_keys.${column} added`);
     }
   }
 

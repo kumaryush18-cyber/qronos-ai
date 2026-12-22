@@ -31,6 +31,8 @@ import {
   oauthIdentities,
   orcaRouterCredentialSlots,
   passwordCredentials,
+  partnerAccounts,
+  partnerApiKeys,
   platformSettings,
   preProvisionedAccounts,
   providerKeyMetrics,
@@ -7133,6 +7135,11 @@ export async function recordUsage(input: {
   const stopReason = input.stopReason ?? (outcome === "success" ? "end_turn" : "none");
 
   const partnerContext = getPartnerRequestContext();
+  const partnerId = input.partnerId ?? partnerContext.partnerId ?? null;
+  const partnerEndUserId = input.partnerEndUserId ?? partnerContext.partnerEndUserId ?? null;
+  const partnerApiKeyId = input.partnerApiKeyId ?? partnerContext.partnerApiKeyId ?? null;
+  const partnerName = partnerContext.partnerName ?? null;
+  const partnerBillingKeyGroup = partnerContext.partnerBillingKeyGroup ?? null;
   _pendingUsageEvents.push({
     ...input,
     apiKeyId: input.apiKeyId ?? null,
@@ -7146,9 +7153,9 @@ export async function recordUsage(input: {
     stopReason,
     ttftMs,
     durationMs,
-    partnerId: input.partnerId ?? partnerContext.partnerId ?? null,
-    partnerEndUserId: input.partnerEndUserId ?? partnerContext.partnerEndUserId ?? null,
-    partnerApiKeyId: input.partnerApiKeyId ?? partnerContext.partnerApiKeyId ?? null,
+    partnerId,
+    partnerEndUserId,
+    partnerApiKeyId,
   });
 
   const rollupKey = `${input.userId}:${input.apiKeyId ?? 0}:${day.toISOString().slice(0, 10)}:${input.modelId}`;
@@ -7204,6 +7211,11 @@ export async function recordUsage(input: {
     createdAt: new Date(),
     userName,
     reasoningReturned: isReasoningFallback,
+    partnerId,
+    partnerEndUserId,
+    partnerApiKeyId,
+    partnerName,
+    partnerBillingKeyGroup,
   });
 }
 
@@ -7240,12 +7252,21 @@ export async function getRecentLiveRequests(limit = 25, onlyUserId?: number): Pr
       provider: usageEvents.provider,
       createdAt: usageEvents.createdAt,
       userName: users.name,
+      partnerId: usageEvents.partnerId,
+      partnerEndUserId: usageEvents.partnerEndUserId,
+      partnerApiKeyId: usageEvents.partnerApiKeyId,
+      partnerName: partnerAccounts.name,
+      partnerKeyLabel: partnerApiKeys.label,
+      partnerKeyBillingGroup: partnerApiKeys.billingKeyGroup,
+      partnerDefaultBillingGroup: partnerAccounts.billingKeyGroup,
       apiKeyLabel: apiKeys.label,
       apiKeyGroup: apiKeys.keyGroup,
     })
     .from(usageEvents)
     .leftJoin(users, eq(usageEvents.userId, users.id))
     .leftJoin(apiKeys, eq(usageEvents.apiKeyId, apiKeys.id))
+    .leftJoin(partnerAccounts, eq(usageEvents.partnerId, partnerAccounts.id))
+    .leftJoin(partnerApiKeys, eq(usageEvents.partnerApiKeyId, partnerApiKeys.id))
     .where(onlyUserId === undefined ? undefined : eq(usageEvents.userId, onlyUserId))
     .orderBy(desc(usageEvents.createdAt))
     .limit(bounded);
@@ -7292,6 +7313,12 @@ export async function getRecentLiveRequests(limit = 25, onlyUserId?: number): Pr
     reasoningReturned: Boolean(
       row.rawErrorMessage && row.rawErrorMessage.includes("[ReasoningFallback")
     ),
+    partnerId: row.partnerId ?? null,
+    partnerEndUserId: row.partnerEndUserId ?? null,
+    partnerApiKeyId: row.partnerApiKeyId ?? null,
+    partnerName: row.partnerName ?? null,
+    partnerKeyLabel: row.partnerKeyLabel ?? null,
+    partnerBillingKeyGroup: row.partnerKeyBillingGroup ?? row.partnerDefaultBillingGroup ?? null,
   }));
 }
 

@@ -46,6 +46,12 @@ export type LiveRequest = {
   userName?: string | null;
   createdAt: string;
   reasoningReturned?: boolean;
+  partnerId?: number | null;
+  partnerEndUserId?: string | null;
+  partnerApiKeyId?: number | null;
+  partnerName?: string | null;
+  partnerKeyLabel?: string | null;
+  partnerBillingKeyGroup?: string | null;
 };
 
 const OUTCOME_LABEL: Record<string, { text: string; cls: string; dot: string }> = {
@@ -416,10 +422,11 @@ export default function LiveRequestLog() {
         const q = searchQuery.toLowerCase();
         const matchesModel = row.modelId.toLowerCase().includes(q);
         const matchesUser = (row.userName || "").toLowerCase().includes(q) || String(row.userId).includes(q);
+        const matchesPartner = (row.partnerName || "").toLowerCase().includes(q) || (row.partnerEndUserId || "").toLowerCase().includes(q) || String(row.partnerId || "").includes(q);
         const matchesReq = row.requestId.toLowerCase().includes(q);
         const matchesErr = (row.rawErrorMessage || row.errorMessage || "").toLowerCase().includes(q);
         const matchesProvider = (row.provider || "").toLowerCase().includes(q);
-        if (!matchesModel && !matchesUser && !matchesReq && !matchesErr && !matchesProvider) return false;
+        if (!matchesModel && !matchesUser && !matchesPartner && !matchesReq && !matchesErr && !matchesProvider) return false;
       }
 
       return true;
@@ -805,8 +812,25 @@ export default function LiveRequestLog() {
                     </td>
 
                     {/* User */}
-                    <td className="max-w-[8rem] truncate px-3 py-2 font-medium text-[#e6e6ee]" title={row.userName ? `${row.userName} (ID: ${row.userId})` : `User #${row.userId}`}>
-                      {row.userName ?? `user:${row.userId}`}
+                    <td className="max-w-[12rem] px-3 py-2 font-medium text-[#e6e6ee]" title={row.userName ? `${row.userName} (ID: ${row.userId})` : `User #${row.userId}`}>
+                      <div className="truncate">{row.userName ?? `user:${row.userId}`}</div>
+                      {row.partnerId ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[9px] font-mono text-fuchsia-300">
+                          <span className="rounded border border-fuchsia-400/30 bg-fuchsia-500/10 px-1 py-0.5 font-bold uppercase tracking-wide">
+                            {row.partnerName || `partner #${row.partnerId}`}
+                          </span>
+                          {row.partnerEndUserId && (
+                            <span className="truncate text-fuchsia-200/85" title={`x-partner-user-id: ${row.partnerEndUserId}`}>
+                              {row.partnerEndUserId}
+                            </span>
+                          )}
+                          {row.partnerBillingKeyGroup && (
+                            <span className="text-zinc-400 uppercase">
+                              {row.partnerBillingKeyGroup === "payg" ? "PAYG" : "Token Plan"}
+                            </span>
+                          )}
+                        </div>
+                      ) : null}
                     </td>
 
                     {/* Model with Compaction & Reasoning Badges */}

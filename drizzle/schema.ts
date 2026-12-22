@@ -288,6 +288,8 @@ export const partnerApiKeys = mysqlTable(
     label: varchar("label", { length: 100 }).notNull(),
     keyPrefix: varchar("keyPrefix", { length: 32 }).notNull(),
     keyHash: varchar("keyHash", { length: 128 }).notNull().unique(),
+    /** Per-key billing source. Null on legacy keys = inherit partner_accounts.billingKeyGroup. */
+    billingKeyGroup: varchar("billingKeyGroup", { length: 32 }),
     status: mysqlEnum("status", ["active", "revoked"]).default("active").notNull(),
     lastUsedAt: timestamp("lastUsedAt"),
     revokedAt: timestamp("revokedAt"),

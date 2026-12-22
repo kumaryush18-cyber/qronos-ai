@@ -26,6 +26,12 @@ export type LiveRequestEvent = {
   createdAt: Date;
   userName?: string | null;
   reasoningReturned?: boolean;
+  partnerId?: number | null;
+  partnerEndUserId?: string | null;
+  partnerApiKeyId?: number | null;
+  partnerName?: string | null;
+  partnerKeyLabel?: string | null;
+  partnerBillingKeyGroup?: string | null;
 };
 
 type Listener = (event: LiveRequestEvent) => void;

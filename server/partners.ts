@@ -54,6 +54,8 @@ export type PartnerApiKeyView = {
   partnerId: number;
   label: string;
   keyPrefix: string;
+  billingKeyGroup: PartnerBillingKeyGroup;
+  billingKeyGroupOverride: PartnerBillingKeyGroup | null;
   status: PartnerApiKey["status"];
   lastUsedAt: Date | null;
   revokedAt: Date | null;
@@ -98,6 +100,21 @@ function normalizeBillingKeyGroup(raw: unknown): PartnerBillingKeyGroup {
   return (PARTNER_BILLING_KEY_GROUPS as readonly string[]).includes(String(raw))
     ? (String(raw) as PartnerBillingKeyGroup)
     : "payg";
+}
+
+function parseBillingKeyGroupExplicit(raw: unknown): PartnerBillingKeyGroup | null {
+  const value = String(raw ?? "").trim();
+  return (PARTNER_BILLING_KEY_GROUPS as readonly string[]).includes(value)
+    ? (value as PartnerBillingKeyGroup)
+    : null;
+}
+
+/** Resolve a partner key's billing group. New keys can override the partner default; legacy keys inherit it. */
+export function resolvePartnerKeyBillingGroup(
+  partnerDefault: unknown,
+  keyOverride: unknown,
+): PartnerBillingKeyGroup {
+  return parseBillingKeyGroupExplicit(keyOverride) ?? normalizeBillingKeyGroup(partnerDefault);
 }
 
 function toPartnerView(
@@ -185,7 +202,7 @@ export async function findPartnerByApiKey(secret: string): Promise<PartnerAuth |
         partner: row.partner,
         apiKey: row.apiKey,
         allowedModels: parseAllowedModels(row.partner.allowedModels),
-        billingKeyGroup: normalizeBillingKeyGroup(row.partner.billingKeyGroup),
+        billingKeyGroup: resolvePartnerKeyBillingGroup(row.partner.billingKeyGroup, row.apiKey.billingKeyGroup),
         signingSecret,
       }
     : null;
@@ -340,12 +357,15 @@ export async function updatePartnerAccount(input: {
   return toPartnerView(row.partner, { email: row.email, name: row.userName }, Number(keys[0]?.count ?? 0));
 }
 
-function publicPartnerKey(row: PartnerApiKey): PartnerApiKeyView {
+function publicPartnerKey(row: PartnerApiKey, partnerDefaultBillingKeyGroup: unknown): PartnerApiKeyView {
+  const override = parseBillingKeyGroupExplicit(row.billingKeyGroup);
   return {
     id: row.id,
     partnerId: row.partnerId,
     label: row.label,
     keyPrefix: row.keyPrefix,
+    billingKeyGroup: override ?? normalizeBillingKeyGroup(partnerDefaultBillingKeyGroup),
+    billingKeyGroupOverride: override,
     status: row.status,
     lastUsedAt: row.lastUsedAt,
     revokedAt: row.revokedAt,
@@ -353,11 +373,23 @@ function publicPartnerKey(row: PartnerApiKey): PartnerApiKeyView {
   };
 }
 
-export async function createPartnerApiKey(partnerId: number, label: string): Promise<{ key: string; record: PartnerApiKeyView } | null> {
+export async function createPartnerApiKey(
+  partnerId: number,
+  label: string,
+  billingKeyGroup?: string,
+): Promise<{ key: string; record: PartnerApiKeyView } | null> {
   const db = await getDb();
   if (!db) return null;
-  const partnerRows = await db.select({ id: partnerAccounts.id }).from(partnerAccounts).where(eq(partnerAccounts.id, partnerId)).limit(1);
+  const partnerRows = await db
+    .select({ id: partnerAccounts.id, billingKeyGroup: partnerAccounts.billingKeyGroup })
+    .from(partnerAccounts)
+    .where(eq(partnerAccounts.id, partnerId))
+    .limit(1);
   if (!partnerRows[0]) return null;
+  const explicitGroup = billingKeyGroup === undefined || billingKeyGroup === null
+    ? normalizeBillingKeyGroup(partnerRows[0].billingKeyGroup)
+    : parseBillingKeyGroupExplicit(billingKeyGroup);
+  if (!explicitGroup) return null;
   const secret = randomBytes(32).toString("base64url");
   const keyPrefix = `${secret.slice(0, 18)}…`;
   const keyHash = hashApiKey(secret);
@@ -366,22 +398,29 @@ export async function createPartnerApiKey(partnerId: number, label: string): Pro
     label: label.trim() || "Partner key",
     keyPrefix,
     keyHash,
+    billingKeyGroup: explicitGroup,
   });
   const created = await db.select().from(partnerApiKeys).where(eq(partnerApiKeys.keyHash, keyHash)).limit(1);
   if (!created[0]) return null;
   clearPartnerAuthCache();
-  return { key: secret, record: publicPartnerKey(created[0]) };
+  return { key: secret, record: publicPartnerKey(created[0], partnerRows[0].billingKeyGroup) };
 }
 
 export async function listPartnerApiKeys(partnerId: number): Promise<PartnerApiKeyView[]> {
   const db = await getDb();
   if (!db) return [];
+  const partnerRows = await db
+    .select({ billingKeyGroup: partnerAccounts.billingKeyGroup })
+    .from(partnerAccounts)
+    .where(eq(partnerAccounts.id, partnerId))
+    .limit(1);
+  if (!partnerRows[0]) return [];
   const rows = await db
     .select()
     .from(partnerApiKeys)
     .where(eq(partnerApiKeys.partnerId, partnerId))
     .orderBy(desc(partnerApiKeys.createdAt));
-  return rows.map(publicPartnerKey);
+  return rows.map(row => publicPartnerKey(row, partnerRows[0].billingKeyGroup));
 }
 
 export async function generatePartnerSigningSecret(partnerId: number): Promise<{ secret: string } | null> {
