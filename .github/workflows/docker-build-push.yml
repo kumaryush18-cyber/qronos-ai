@@ -106,6 +106,7 @@ jobs:
               echo "removed the stale CUSTOM_DATABASE_URL line"
             fi
             upsert DATABASE_URL "$DATABASE_URL"
+            upsert REDIS_URL "redis://qronos-redis:6379"
             # Proof that the value landed, without ever printing the password:
             # only the host and the database name are shown.
             if grep -q '^CUSTOM_DATABASE_URL=' .env 2>/dev/null; then
@@ -114,20 +115,46 @@ jobs:
               echo "db target: $(grep '^DATABASE_URL=' .env | sed -E 's|^[^=]*=[^@]*@||; s|\?.*$||')"
             fi
             echo "$GHCR_PAT" | docker login ghcr.io -u kumaryush18-cyber --password-stdin
-            docker compose pull
+            cat > docker-compose.redis.yml <<'YAML'
+            services:
+              redis:
+                image: redis:7-alpine
+                container_name: qronos-redis
+                restart: always
+                command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
+                volumes:
+                  - redis_data:/data
+                expose:
+                  - "6379"
+                networks:
+                  - qronos-net
+                healthcheck:
+                  test: ["CMD", "redis-cli", "ping"]
+                  interval: 10s
+                  timeout: 3s
+                  retries: 5
+              app:
+                depends_on:
+                  redis:
+                    condition: service_healthy
+            volumes:
+              redis_data:
+            YAML
+            COMPOSE_FILES="-f docker-compose.yml -f docker-compose.redis.yml"
+            docker compose $COMPOSE_FILES pull
             # Additive schema for the admin client tabs. The script skips anything
             # that already exists, so a repeated deploy is harmless. It must run
             # against the freshly pulled image, before the app starts.
-            if docker compose run --rm --no-deps app node scripts/ensure-client-telemetry.mjs; then
+            if docker compose $COMPOSE_FILES run --rm --no-deps app node scripts/ensure-client-telemetry.mjs; then
               echo "✅ client telemetry schema ready"
             else
               echo "::warning::client telemetry schema was not applied; the client tabs stay empty until it is"
             fi
-            if docker compose run --rm --no-deps app node scripts/ensure-partner-tables.mjs; then
+            if docker compose $COMPOSE_FILES run --rm --no-deps app node scripts/ensure-partner-tables.mjs; then
               echo "✅ partner schema ready"
             else
               echo "::warning::partner schema was not applied; partner endpoints stay unavailable until it is"
             fi
-            docker compose up -d --remove-orphans
+            docker compose $COMPOSE_FILES up -d --remove-orphans
             docker image prune -f
             echo "✅ Deployment completed successfully!"

@@ -1,4 +1,6 @@
 import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PROVIDER_SLUG, TOKENHARBOR_PROVIDER_SLUG, TOKENROUTER_PROVIDER_SLUG } from "./modelCatalogue";
+import { randomUUID } from "node:crypto";
+import { getRedisClient, redisAcquireProviderSlot, redisReleaseProviderSlot } from "./redisSharedState";
 
 export type CredentialTelemetryProvider =
   | typeof FXQIDIAN_PROVIDER_SLUG
@@ -140,6 +142,37 @@ export async function acquireProviderSlotLease(
   slot: number,
 ): Promise<() => void> {
   const perf = performanceFor(providerSlug, slot);
+  if (getRedisClient()) {
+    const start = Date.now();
+    const waitMs = providerQueueWaitMs();
+    const max = providerKeyMaxConcurrent();
+    const member = randomUUID();
+    let redisFailed = false;
+    while (true) {
+      const result = await redisAcquireProviderSlot(providerSlug, slot, max, member);
+      if (result === null) {
+        redisFailed = true;
+        break;
+      }
+      if (result) {
+        perf.activeRequests += 1;
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          perf.activeRequests = Math.max(0, perf.activeRequests - 1);
+          void redisReleaseProviderSlot(providerSlug, slot, member);
+        };
+      }
+      if (Date.now() - start >= waitMs) {
+        throw new Error("Provider concurrency queue wait timed out");
+      }
+      await new Promise(resolve => setTimeout(resolve, 60 + Math.floor(Math.random() * 40)));
+    }
+    if (!redisFailed) {
+      // unreachable, kept for clarity of the Redis path
+    }
+  }
   if (perf.activeRequests < providerKeyMaxConcurrent()) {
     perf.activeRequests += 1;
     return makeSlotRelease(providerSlug, slot);

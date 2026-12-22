@@ -31,6 +31,7 @@ import { startDiscordBotService } from "../discordBotService";
 import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, QRONOS_JSON_BODY_LIMIT } from "../requestPayload";
 import { partnerRequestContextMiddleware } from "../partnerContext";
 import { partnerKeyDetectionMiddleware } from "../partnerGateway";
+import { closeRedisClient, getRedisStatus } from "../redisSharedState";
 import {
   globalIpRateLimit,
   orderCreationRateLimit,
@@ -86,7 +87,7 @@ async function startServer() {
 
   // Healthcheck endpoint for container ingress and monitoring
   app.get("/api/health", (_req, res) => {
-    res.status(200).json({ status: "ok", timestamp: new Date().toISOString() });
+    res.status(200).json({ status: "ok", timestamp: new Date().toISOString(), redis: getRedisStatus() });
   });
 
   // Direct handler for /favicon.ico for Googlebot, search engines, and browsers
@@ -250,13 +251,15 @@ async function startServer() {
   });
 
   const shutdown = () => {
-    try {
-      server.close(() => {
+    void closeRedisClient().finally(() => {
+      try {
+        server.close(() => {
+          process.exit(0);
+        });
+      } catch {
         process.exit(0);
-      });
-    } catch {
-      process.exit(0);
-    }
+      }
+    });
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);

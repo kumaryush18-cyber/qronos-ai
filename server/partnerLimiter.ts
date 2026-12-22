@@ -3,7 +3,16 @@
 // Partner traffic is one shared API key but many external users. IP limits and
 // the normal per-user 60/min limit do not fit that shape, so partner requests
 // use this limiter instead. It is in-memory for Phase 1 (single app process);
-// move the counters to Redis before running multiple app replicas.
+// Redis is used when REDIS_URL is set; otherwise it falls back to memory.
+import { randomUUID } from "node:crypto";
+import {
+  getRedisClient,
+  redisAcquirePartnerConcurrency,
+  redisDecrWaiting,
+  redisIncrWaiting,
+  redisReleasePartnerConcurrency,
+  redisSlidingWindow,
+} from "./redisSharedState";
 
 export type PartnerLimitConfig = {
   partnerId: number;
@@ -179,7 +188,114 @@ export class PartnerLimiter {
     }
   }
 
+  private sleep(ms: number) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  private async acquireRedis(config: PartnerLimitConfig, endUserId: string): Promise<PartnerLimitResult | null> {
+    if (!getRedisClient()) return null;
+    const start = Date.now();
+    const windowMs = 60_000;
+    const partnerRate = await redisSlidingWindow(
+      `partner:${config.partnerId}:rpm`,
+      windowMs,
+      config.requestsPerMinute,
+      randomUUID(),
+      start,
+    );
+    if (partnerRate === null) return null;
+    if (!partnerRate.allowed) {
+      return {
+        ok: false,
+        status: 429,
+        code: "partner_rate_limit_exceeded",
+        message: "Partner request limit reached. Please retry shortly.",
+        retryAfterSeconds: partnerRate.retryAfterSeconds,
+      };
+    }
+    const userRate = await redisSlidingWindow(
+      `partner:${config.partnerId}:user:${endUserId}:rpm`,
+      windowMs,
+      config.perUserRequestsPerMinute,
+      randomUUID(),
+      start,
+    );
+    if (userRate === null) return null;
+    if (!userRate.allowed) {
+      return {
+        ok: false,
+        status: 429,
+        code: "partner_user_rate_limit_exceeded",
+        message: "End-user request limit reached. Please retry shortly.",
+        retryAfterSeconds: userRate.retryAfterSeconds,
+      };
+    }
+
+    const waitingKey = `partner:${config.partnerId}:waiting`;
+    const waiting = await redisIncrWaiting(waitingKey);
+    if (waiting === null) return null;
+    if (waiting > config.queueMaxSize) {
+      await redisDecrWaiting(waitingKey);
+      return {
+        ok: false,
+        status: 429,
+        code: "partner_queue_full",
+        message: "Partner request queue is full. Please retry shortly.",
+        retryAfterSeconds: 1,
+      };
+    }
+
+    const member = randomUUID();
+    const deadline = start + config.queueMaxWaitMs;
+    let granted = false;
+    let redisFailed = false;
+    while (true) {
+      const result = await redisAcquirePartnerConcurrency(
+        config.partnerId,
+        endUserId,
+        config.maxConcurrent,
+        config.perUserMaxConcurrent,
+        member,
+      );
+      if (result === null) {
+        redisFailed = true;
+        break;
+      }
+      if (result) {
+        granted = true;
+        break;
+      }
+      if (Date.now() >= deadline) break;
+      await this.sleep(60 + Math.floor(Math.random() * 40));
+    }
+    await redisDecrWaiting(waitingKey);
+    if (redisFailed) return null;
+    if (!granted) {
+      return {
+        ok: false,
+        status: 503,
+        code: "partner_queue_timeout",
+        message: "Partner request queue wait timed out. Please retry shortly.",
+        retryAfterSeconds: 1,
+      };
+    }
+    let released = false;
+    return {
+      ok: true,
+      waitedMs: Date.now() - start,
+      release: () => {
+        if (released) return;
+        released = true;
+        void redisReleasePartnerConcurrency(config.partnerId, endUserId, member);
+      },
+    };
+  }
+
   async acquire(config: PartnerLimitConfig, endUserId: string): Promise<PartnerLimitResult> {
+    if (getRedisClient()) {
+      const shared = await this.acquireRedis(config, endUserId);
+      if (shared) return shared;
+    }
     const now = Date.now();
     const state = this.partnerState(config.partnerId);
     const rateError = this.rateCheck(config, state, endUserId, now);
