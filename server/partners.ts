@@ -390,7 +390,7 @@ export async function createPartnerApiKey(
     ? normalizeBillingKeyGroup(partnerRows[0].billingKeyGroup)
     : parseBillingKeyGroupExplicit(billingKeyGroup);
   if (!explicitGroup) return null;
-  const secret = randomBytes(32).toString("base64url");
+  const secret = `${PARTNER_KEY_PREFIX}${randomBytes(32).toString("base64url")}`;
   const keyPrefix = `${secret.slice(0, 18)}…`;
   const keyHash = hashApiKey(secret);
   await db.insert(partnerApiKeys).values({
