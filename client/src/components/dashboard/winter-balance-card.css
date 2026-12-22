@@ -1,0 +1,270 @@
+.winter-rime--balance {
+  height: 100%;
+  min-height: 424px;
+  margin-bottom: 0;
+  border-radius: 24px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.52), 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+.winter-rime--balance .winter-rime__scene {
+  background-position: center 62%;
+  filter: saturate(0.92) brightness(0.78);
+}
+
+.winter-rime--balance .winter-rime__glass {
+  inset: 8px;
+  border-radius: 19px;
+}
+
+.winter-rime--balance .winter-rime__content {
+  min-height: 408px;
+  padding: 18px 20px 16px;
+}
+
+.winter-rime--balance .winter-rime__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 12px 0 10px;
+}
+
+.winter-rime--balance .winter-rime__metric {
+  font-size: clamp(42px, 4.2vw, 58px);
+}
+
+.winter-rime--balance .winter-rime__metric-unit {
+  padding-bottom: 4px;
+  font-size: 10px;
+}
+
+.winter-rime--balance .winter-rime__condition {
+  margin-top: 7px;
+  font-size: 17px;
+}
+
+.winter-rime--balance .winter-rime__meta-lines {
+  margin-top: 11px;
+  gap: 4px;
+}
+
+.winter-rime--balance .winter-rime__meta-line {
+  font-size: 12px;
+}
+
+.winter-rime--balance .winter-rime__chart-block {
+  margin-top: auto;
+  align-self: stretch;
+  justify-content: flex-end;
+}
+
+.winter-rime--balance .winter-rime__chart-label {
+  margin-bottom: 5px;
+  font-size: 9px;
+}
+
+.winter-rime--balance .winter-rime__chart {
+  height: 76px;
+}
+
+.winter-rime--balance .winter-rime__x-labels {
+  margin-top: 1px;
+  font-size: 9px;
+}
+
+.winter-rime__balance-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.winter-rime--balance .winter-rime__alert-block {
+  padding-top: 0;
+  border-top: 0;
+  min-width: 160px;
+  flex: 1;
+}
+
+.winter-rime--balance .winter-rime__alert-line {
+  font-size: 12px;
+}
+
+.winter-rime--balance .winter-rime__alert-sub {
+  margin-left: 23px;
+  font-size: 10px;
+}
+
+.winter-rime__actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.winter-rime__action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(213, 234, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(8, 15, 25, 0.42);
+  color: rgba(240, 248, 255, 0.94);
+  font-size: 10px;
+  font-weight: 600;
+  text-decoration: none;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.winter-rime__action-link:hover {
+  background: rgba(207, 234, 255, 0.16);
+  border-color: rgba(213, 234, 255, 0.5);
+  color: #fff;
+}
+
+.winter-rime__claim-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(207, 234, 255, 0.34);
+  border-radius: 999px;
+  background: rgba(207, 234, 255, 0.13);
+  color: #f4fbff;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 180ms ease, transform 180ms ease;
+}
+
+.winter-rime__claim-btn:hover {
+  background: rgba(207, 234, 255, 0.22);
+}
+
+.winter-rime__claim-btn:active {
+  transform: scale(0.97);
+}
+
+.winter-rime__claimed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(226, 245, 232, 0.86);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .winter-rime--balance {
+    min-height: 436px;
+  }
+  .winter-rime--balance .winter-rime__content {
+    min-height: 420px;
+    padding: 16px 16px 14px;
+  }
+}
+
+@media (max-width: 520px) {
+  .winter-rime--balance .winter-rime__balance-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .winter-rime__actions {
+    justify-content: flex-start;
+  }
+}
+
+/* Winter surfaces applied to the existing Overview cards */
+.winter-portfolio-shell {
+  background-image:
+    radial-gradient(900px 420px at 84% 0%, rgba(157, 212, 255, 0.12), transparent 60%),
+    linear-gradient(160deg, rgba(16, 28, 44, 0.95), rgba(6, 10, 17, 0.98)) !important;
+  border-color: rgba(190, 220, 255, 0.2) !important;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+.winter-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid rgba(207, 234, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(207, 234, 255, 0.08);
+  color: #cfeaff;
+  font-family: var(--font-mono, monospace);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.winter-hero {
+  background-image:
+    linear-gradient(108deg, rgba(4, 8, 14, 0.95) 0%, rgba(7, 12, 20, 0.84) 56%, rgba(9, 17, 29, 0.62) 100%),
+    url("/winter/rime-bg.jpg") !important;
+  background-size: cover !important;
+  background-position: center 58% !important;
+  border-color: rgba(190, 220, 255, 0.22) !important;
+}
+
+.winter-hero__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid rgba(207, 234, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(207, 234, 255, 0.1);
+  color: #d7ecff;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 0 18px rgba(157, 212, 255, 0.1);
+}
+
+.winter-surface-card {
+  background-image:
+    radial-gradient(640px 280px at 92% -10%, rgba(157, 212, 255, 0.1), transparent 60%),
+    linear-gradient(158deg, rgba(18, 29, 45, 0.94), rgba(8, 12, 20, 0.98)) !important;
+  border-color: rgba(190, 220, 255, 0.18) !important;
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+
+.winter-surface-card--mesh {
+  background-image:
+    radial-gradient(520px 300px at 86% 8%, rgba(157, 212, 255, 0.13), transparent 62%),
+    linear-gradient(160deg, rgba(16, 26, 42, 0.95), rgba(7, 11, 18, 0.98)) !important;
+}
+
+.winter-surface-card .dashboard-outline-action {
+  border-color: rgba(207, 234, 255, 0.2);
+  background: rgba(8, 15, 25, 0.42);
+}
+
+.winter-surface-card .dashboard-outline-action:hover {
+  border-color: rgba(207, 234, 255, 0.42);
+  background: rgba(207, 234, 255, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-hero,
+  .winter-surface-card,
+  .winter-portfolio-shell {
+    transition: none;
+  }
+}

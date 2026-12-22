@@ -177,6 +177,7 @@ export default defineConfig({
     host: true,
     allowedHosts: [
       ".manuspre.computer",
+      ".app.github.dev",
       ".manus.computer",
       ".manus-asia.computer",
       ".manuscomputer.ai",

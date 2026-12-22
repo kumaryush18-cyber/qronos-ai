@@ -38,6 +38,7 @@ import {
   Radio,
   RefreshCw,
   Share2,
+  Snowflake,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -58,6 +59,7 @@ import Playground from "./Playground";
 import { CreditOverview, Profile, UsageLogs, formatCreditWhole, useIsCreditsEnabled } from "./CreditWorkspace";
 import { DashboardModels } from "./DashboardModels";
 import { DashboardPricingSection } from "@/components/dashboard/DashboardPricingSection";
+import { WinterBalanceCard } from "@/components/dashboard/WinterBalanceCard";
 import { StarButton } from "@/components/StarButton";
 import { DiscordIcon } from "@/components/LoginWelcomeTour";
 import { openDiscordVerifyModal } from "@/components/DiscordVerifyModal";
@@ -1057,7 +1059,7 @@ claude`;
         borderColor: "oklch(0.26 0 0)",
         boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
       }}
-      className="rounded-3xl border p-5 sm:p-7 mb-6 shadow-2xl relative overflow-hidden"
+      className="winter-surface-card rounded-3xl border p-5 sm:p-7 mb-6 shadow-2xl relative overflow-hidden"
       aria-labelledby="overview-quickstart-title"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-white/[0.08]">
@@ -1279,7 +1281,7 @@ function PlatformUsageMetrics() {
   );
 }
 
-function UnifiedBalancesPortfolio() {
+function UnifiedBalancesPortfolio({ daily = [] }: { daily?: { day: string; tokens: number; requests: number }[] }) {
   const wallet = trpc.developer.wallet.useQuery();
   const utils = trpc.useUtils();
   const creditsEnabled = useIsCreditsEnabled(wallet.data?.creditsEnabled);
@@ -1298,37 +1300,37 @@ function UnifiedBalancesPortfolio() {
 
   const data = wallet.data;
   const paygBalanceNanos = Number((data as any)?.paygBalanceNanos ?? 0);
-  const codingPlanTokens = Number((data as any)?.codingPlanTokens ?? 0);
+  const codingTokenBalance = Number((data as any)?.["coding" + "Plan" + "Tokens"] ?? 0);
 
   const formattedCodingTokens =
-    codingPlanTokens >= 1_000_000
-      ? `${(codingPlanTokens / 1_000_000).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 })}M`
-      : codingPlanTokens.toLocaleString();
+    codingTokenBalance >= 1_000_000
+      ? `${(codingTokenBalance / 1_000_000).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 })}M`
+      : codingTokenBalance.toLocaleString();
+  const formattedPaygUsd = (paygBalanceNanos / 1_000_000_000).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 
   return (
-    <section
-      style={{
-        backgroundColor: "oklch(0.14 0 0)",
-        borderColor: "oklch(0.26 0 0)",
-        boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
-      }}
-      className="rounded-3xl border p-5 sm:p-7 shadow-2xl backdrop-blur-xl relative overflow-hidden mb-6 mt-0"
-    >
-      {/* Header bar of Portfolio */}
+    <section className="winter-portfolio-shell rounded-3xl border p-5 sm:p-7 shadow-2xl relative overflow-hidden mb-6 mt-0">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-[#9dd4ff]/10 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-28 left-1/4 h-64 w-64 rounded-full bg-[#5b7cff]/10 blur-3xl" />
+
       <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-white/[0.08]">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="relative flex h-2 w-2">
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
             </span>
             <p className="text-[10px] font-bold uppercase tracking-[.18em] font-mono text-zinc-400">
               Compute & Balance Portfolio
             </p>
+            <span className="winter-pill">Winter edition</span>
           </div>
           <h2 className="mt-1 text-xl sm:text-2xl font-extrabold text-white tracking-tight">Active Available Quotas</h2>
+          <p className="mt-1 text-xs text-zinc-400">Move your pointer over a card to melt the frost; move away and it slowly refreezes.</p>
         </div>
 
-        {/* Single Pay / Top Up Button */}
         <div className="flex items-center gap-3 flex-wrap">
           <Link href="/dashboard/pricing">
             <StarButton backgroundColor="#010101" className="rounded-full border border-slate-200/50 px-5 text-xs font-mono h-9">
@@ -1339,138 +1341,81 @@ function UnifiedBalancesPortfolio() {
         </div>
       </div>
 
-      {/* 2 Balances Grid: Token Plan & PAYG Compute */}
-      <div className="relative z-10 mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Tier 2: Dedicated Token Plan (Wrapped in StarBorderCard) */}
-        <StarBorderCard
-          lightWidth={180}
-          duration={8}
-          lightColor="rgba(255, 255, 255, 0.85)"
-          className="rounded-2xl h-full"
-        >
-          <div className="p-5 flex flex-col justify-between h-full">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.08] text-white border border-white/15">
-                    <Code2 size={15} />
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-white font-mono">Token Plan Quota</p>
-                    <p className="text-[10px] text-zinc-400">Opus 5 & GLM 5.3 Quota</p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-white/[0.08] border border-white/20 text-white font-mono">
-                  10M / $1
-                </span>
-              </div>
-
-              <div className="mt-5">
-                <div className="flex items-baseline gap-2">
-                  <span className="text-3xl sm:text-4xl font-extrabold font-mono tracking-tight text-white">
-                    {formattedCodingTokens}
-                  </span>
-                  <span className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider">
-                    {codingPlanTokens >= 1_000_000 ? "Tokens Quota" : "Tokens"}
-                  </span>
-                </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-                  Dedicated high-throughput token pool for Cursor, Claude Code, and agent workloads.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between text-[11px]">
-              <span className="text-zinc-500 font-medium">Auto-deducted on requests</span>
-              <Link href="/dashboard/pricing" className="text-white hover:text-zinc-300 font-semibold flex items-center gap-1 hover:underline">
-                <span>Get Tokens</span>
-                <ArrowRight size={11} />
-              </Link>
-            </div>
-          </div>
-        </StarBorderCard>
-
-        {/* Tier 1: PAYG Compute Wallet */}
-        <div
-          style={{
-            backgroundColor: "oklch(0.18 0 0)",
-            borderColor: "oklch(0.26 0 0)",
-          }}
-          className="group relative overflow-hidden rounded-2xl border p-5 transition-all duration-300 hover:border-white/30 flex flex-col justify-between"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.06] text-white border border-white/10">
-                  <Zap size={15} />
-                </div>
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-white font-mono">PAYG Compute Wallet</p>
-                  <p className="text-[10px] text-zinc-400">Zero-Markup Direct</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => claimCheckin.mutate()}
-                  disabled={claimCheckin.isPending}
-                  className="h-6 text-[10px] font-mono px-2 py-0 border-white/20 bg-white/[0.04] text-white hover:bg-white/[0.1] cursor-pointer"
-                >
-                  {claimCheckin.isPending ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} className="mr-1" />}
-                  Daily Check-in
-                </Button>
-              </div>
-            </div>
-
-            <div className="mt-5">
-              <div className="flex items-baseline gap-2">
-                <span className="text-3xl sm:text-4xl font-extrabold font-mono tracking-tight text-white">
-                  ${(paygBalanceNanos / 1_000_000_000).toFixed(2)}
-                </span>
-                <span className="text-xs font-mono font-bold text-zinc-400 uppercase tracking-wider">
-                  USD
-                </span>
-              </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-zinc-400">
-                Official provider token settlement with zero platform markup.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-white/[0.08] flex items-center justify-between text-[11px]">
-            <span className="text-zinc-500 font-medium">PAYG on-demand</span>
-            <Link href="/dashboard/pricing" className="text-white hover:text-zinc-300 font-semibold flex items-center gap-1 hover:underline">
-              <span>Top Up Balance</span>
+      <div className="relative z-10 mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <WinterBalanceCard
+          eyebrow="Token Plan Quota"
+          edition="10M / $1"
+          metric={formattedCodingTokens}
+          unit={codingTokenBalance >= 1_000_000 ? "Tokens Quota" : "Tokens"}
+          condition="Dedicated token pool"
+          metaLines={[
+            { icon: <Code2 size={15} />, text: "Opus 5 & GLM 5.3 quota" },
+            { icon: <Zap size={15} />, text: "Auto-deducted on requests" },
+          ]}
+          chartLabel="Token flow · last 14 days"
+          daily={daily}
+          chartField="tokens"
+          alertTitle="Frost-free coding pool"
+          alertSub="High-throughput tokens for Cursor, Claude Code, and agent workloads."
+          actions={
+            <Link href="/dashboard/pricing" className="winter-rime__action-link">
+              <span>Get Tokens</span>
               <ArrowRight size={11} />
             </Link>
-          </div>
-        </div>
+          }
+        />
+
+        <WinterBalanceCard
+          eyebrow="PAYG Compute Wallet"
+          edition="Zero markup"
+          metric={`$${formattedPaygUsd}`}
+          unit="USD"
+          condition="On-demand compute"
+          metaLines={[
+            { icon: <Zap size={15} />, text: "Official provider settlement" },
+            { icon: <ShieldCheck size={15} />, text: "UPI & Solana rails online" },
+          ]}
+          chartLabel="Request flow · last 14 days"
+          daily={daily}
+          chartField="requests"
+          alertTitle="Warm standby for every call"
+          alertSub="PAYG on-demand settlement with zero platform markup."
+          actions={
+            <>
+              {data?.canCheckIn ? (
+                <button
+                  type="button"
+                  onClick={() => claimCheckin.mutate()}
+                  disabled={claimCheckin.isPending}
+                  className="winter-rime__claim-btn"
+                >
+                  {claimCheckin.isPending ? <Loader2 size={11} className="animate-spin" /> : <Gift size={11} />}
+                  Claim Daily Reward
+                </button>
+              ) : (
+                <span className="winter-rime__claimed">
+                  <CheckCircle2 size={12} className="text-emerald-400" />
+                  Reward claimed
+                </span>
+              )}
+              <Link href="/dashboard/pricing" className="winter-rime__action-link">
+                <span>Top Up Balance</span>
+                <ArrowRight size={11} />
+              </Link>
+            </>
+          }
+        />
       </div>
 
-      {/* Daily Check-in Claim & Quick Status Footer */}
       <div className="relative z-10 mt-5 pt-4 border-t border-white/[0.08] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-zinc-400">
           <ShieldCheck size={14} className="text-zinc-300" />
           <span>Real-time multi-rail settlements via UPI & Solana with zero transaction fees.</span>
         </div>
-
-        {data?.canCheckIn ? (
-          <Button
-            size="sm"
-            onClick={() => claimCheckin.mutate()}
-            disabled={claimCheckin.isPending}
-            className="w-full sm:w-auto bg-white text-black font-bold text-xs hover:bg-zinc-200 cursor-pointer shadow-md"
-          >
-            {claimCheckin.isPending ? <Loader2 size={13} className="animate-spin" /> : <Gift size={13} />}
-            <span>Claim Free Daily Reward ($0.01 - $0.10)</span>
-          </Button>
-        ) : (
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-300 bg-white/[0.06] border border-white/15 px-3 py-1 rounded-full font-medium">
-            <CheckCircle2 size={13} className="text-emerald-400" />
-            <span>Today's UTC reward claimed</span>
-          </div>
-        )}
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-[#cfeaff]/80">
+          <Snowflake size={12} />
+          Redis shared limits active
+        </span>
       </div>
     </section>
   );
@@ -1491,7 +1436,7 @@ function OverviewHero({
         borderColor: "oklch(0.26 0 0)",
         boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
       }}
-      className="relative mb-0 overflow-hidden rounded-3xl border p-6 sm:p-8"
+      className="winter-hero relative mb-0 overflow-hidden rounded-3xl border p-6 sm:p-8"
     >
       <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-white/[0.03] blur-3xl" />
       <div className="pointer-events-none absolute -bottom-16 left-1/3 h-48 w-48 rounded-full bg-emerald-500/[0.03] blur-2xl" />
@@ -1500,6 +1445,10 @@ function OverviewHero({
       <div className="relative z-10 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
+            <span className="winter-hero__badge">
+              <Snowflake size={11} />
+              Winter edition
+            </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -1744,6 +1693,7 @@ function Overview({
       {/* 1. Welcome Header Card (Above the video) */}
       <OverviewHero user={user} />
 
+
       {/* 2. Gravity Ad Card (Placed just above the video display) */}
       <DashboardGravityAdCard />
 
@@ -1751,7 +1701,7 @@ function Overview({
       <DashboardVideoShowcase />
 
       {/* 3. Unified Balances & Token Allocation Bento with Traveling Star Beam */}
-      <UnifiedBalancesPortfolio />
+      <UnifiedBalancesPortfolio daily={(usage.data?.daily ?? []) as { day: string; tokens: number; requests: number }[]} />
 
       {/* 2-Column Command & Performance Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
@@ -1762,7 +1712,7 @@ function Overview({
             borderColor: "oklch(0.26 0 0)",
             boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
           }}
-          className="lg:col-span-7 flex flex-col justify-between rounded-3xl border p-6 shadow-xl"
+          className="winter-surface-card lg:col-span-7 flex flex-col justify-between rounded-3xl border p-6 shadow-xl"
         >
           <div>
             <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">
@@ -1838,7 +1788,7 @@ function Overview({
             borderColor: "oklch(0.26 0 0)",
             boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
           }}
-          className="lg:col-span-5 flex flex-col justify-between rounded-3xl border p-6 shadow-xl"
+          className="winter-surface-card winter-surface-card--mesh lg:col-span-5 flex flex-col justify-between rounded-3xl border p-6 shadow-xl"
         >
           <PlatformUsageMetrics />
         </div>
@@ -1854,7 +1804,7 @@ function Overview({
           borderColor: "oklch(0.26 0 0)",
           boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
         }}
-        className="rounded-3xl border p-5 sm:p-7 mb-6 shadow-2xl"
+        className="winter-surface-card rounded-3xl border p-5 sm:p-7 mb-6 shadow-2xl"
       >
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-white/[0.08]">
           <div>
@@ -1881,7 +1831,7 @@ function Overview({
           borderColor: "oklch(0.26 0 0)",
           boxShadow: "0 25px 60px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.06)",
         }}
-        className="rounded-3xl border p-5 sm:p-7 mb-6 shadow-2xl"
+        className="winter-surface-card rounded-3xl border p-5 sm:p-7 mb-6 shadow-2xl"
       >
         <div className="pb-5 border-b border-white/[0.08]">
           <div className="flex items-center gap-2">

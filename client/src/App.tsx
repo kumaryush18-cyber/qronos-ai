@@ -50,6 +50,9 @@ const Qwen38MaxProviderSettings = lazyWithRetry(() => import("./pages/Qwen38MaxP
 const AdminSettings = lazyWithRetry(() => import("./pages/AdminSettings"));
 const Legal = lazyWithRetry(() => import("./pages/Legal"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
+const WinterPreview = lazyWithRetry(() => import("./pages/WinterPreview"));
+
+const isWinterPreviewPath = typeof window !== "undefined" && window.location.pathname === "/winter-preview";
 
 function RouteBoundary({ children }: { children: React.ReactNode }) {
   return (
@@ -209,6 +212,9 @@ function Router() {
       <Route path={"/security"}>
         <RouteBoundary><Legal /></RouteBoundary>
       </Route>
+      <Route path={"/winter-preview"}>
+        <RouteBoundary><WinterPreview /></RouteBoundary>
+      </Route>
       <Route path={"/404"}>
         <RouteBoundary><NotFound /></RouteBoundary>
       </Route>
@@ -220,9 +226,10 @@ function Router() {
 }
 
 function App() {
-  const [introFinished, setIntroFinished] = useState(false);
+  const [introFinished, setIntroFinished] = useState(isWinterPreviewPath);
 
   useEffect(() => {
+    if (isWinterPreviewPath) return;
     // Safety fallback: ensure loading screen releases after 5.0s (MP4 at 2.0x speed is 5.0s)
     const timer = setTimeout(() => {
       setIntroFinished(true);
@@ -241,7 +248,7 @@ function App() {
             <RouteLoader onEnded={() => setIntroFinished(true)} />
           )}
           <Router />
-          <SupportChatWidget />
+          {!isWinterPreviewPath && <SupportChatWidget />}
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>
