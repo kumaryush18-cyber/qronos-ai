@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { PublicNav } from "@/components/PublicNav";
 import { QronosGlyph } from "@/components/QronosGlyph";
+import { VortexHourglass } from "@/components/VortexHourglass";
 import { FlutedGlassBackground } from "@/components/landing/FlutedGlassBackground";
 import { StarButton } from "@/components/StarButton";
 import { StarBorderCard } from "@/components/StarBorderCard";
@@ -515,11 +516,16 @@ export default function Home() {
           HERO — full-bleed vortex canvas, centered copy
       ========================================================= */}
       <section className="relative min-h-screen flex flex-col justify-center items-start overflow-hidden bg-[#010101]">
-        <div className="absolute inset-0 z-0 overflow-hidden">
-          <FlutedGlassBackground className="absolute inset-0" />
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(1,1,1,0.42)_0%,rgba(1,1,1,0.2)_34%,rgba(1,1,1,0.62)_72%,rgba(1,1,1,0.94)_100%)]" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#010101]/55 via-[#010101]/10 to-[#010101]" />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#010101]/45 via-transparent to-[#010101]/35" />
+        <div className="absolute inset-y-0 left-1/2 z-0 w-full max-w-[1344px] -translate-x-1/2 overflow-hidden sm:w-[calc(100%-2rem)] lg:w-[calc(100%-3.5rem)]">
+          <VortexHourglass
+            background="#010101"
+            lineOptions={{ color: "#ffffff", glow: 10 }}
+            dotOptions={{ color: "#ffffff", glow: 10 }}
+            cometOptions={{ color: "#eca8d6", glow: 6 }}
+            repel
+          />
+          <div className="absolute inset-0 pointer-events-none bg-gradient-to-r from-[#010101]/70 via-[#010101]/30 to-transparent" />
+          <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-[#010101]/20 via-transparent to-[#010101]/60" />
         </div>
 
         <div className="relative z-10 w-full max-w-[1400px] mx-auto px-4 py-28 sm:px-8 sm:py-32 lg:px-14 lg:py-40">
@@ -596,6 +602,28 @@ export default function Home() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================
+          FLUTED GLASS — interactive reeded background below hero
+      ========================================================= */}
+      <section className="relative isolate min-h-[560px] sm:min-h-[640px] overflow-hidden border-t border-white/[0.08] bg-[#070a08]">
+        <FlutedGlassBackground className="absolute inset-0" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-black/25" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/55 via-transparent to-transparent" />
+        <div className="relative z-10 mx-auto flex min-h-[560px] sm:min-h-[640px] max-w-[1344px] flex-col justify-end px-4 py-12 sm:px-6 md:px-8 lg:px-12 lg:py-16">
+          <div className="max-w-2xl">
+            <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-zinc-200/70">
+              Fluted glass background
+            </p>
+            <h2 className="mt-3 font-display text-[clamp(2rem,5vw,4.25rem)] leading-[0.95] tracking-tight text-white">
+              Every edge, gently bent.
+            </h2>
+            <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-200/80 sm:text-base">
+              Move your pointer across the glass. Each rib bends and squeezes the image around your cursor.
+            </p>
           </div>
         </div>
       </section>
