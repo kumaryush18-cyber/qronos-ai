@@ -19,7 +19,7 @@ Qronos:
 - authenticates the Altare partner key
 - resolves the key's billing source (PAYG or Token Plan)
 - enforces Altare partner limits and per-end-user limits
-- routes the request to the selected model provider
+- routes the request to the selected model
 - records usage against the Altare partner account, end-user ID, and API key
 - bills the matching balance (PAYG wallet or Token Plan coding tokens)
 
@@ -52,7 +52,6 @@ Qronos API — https://api.qronos.me
       ├── Allowed-model check
       ├── /v1/chat/completions  (OpenAI format)
       ├── /v1/messages          (Anthropic Messages format)
-      ├── Model routing + upstream provider pool
       ├── Partner wallet reservation + settlement
       │     └── Redis wallet → batched DB ledger
       └── usage_events (partnerId, partnerEndUserId, partnerApiKeyId, tokens, status, charge)
@@ -61,7 +60,7 @@ Qronos API — https://api.qronos.me
 ### Request lifecycle
 
 1. Altare server sends a request to Qronos.
-2. Qronos detects the partner key prefix `qr_pt_`.
+2. Qronos detects the partner key.
 3. Qronos checks:
    - key exists and is active
    - partner account is `active`
@@ -118,17 +117,6 @@ kimi-k3
 ```
 
 A model that is not in this list returns `403 partner_model_not_allowed`.
-
-### Before production launch
-
-Qronos should do these steps in Admin → Partners → Altare AI:
-
-1. Generate the **signing secret** and enable `requireSignature`.
-2. Create production keys: **Altare PAYG** and **Altare Token Plan**.
-3. Send both keys and the signing secret separately through a secure channel.
-4. Confirm the final allowed model list and limits.
-5. Confirm and top up both billing balances that Altare will use (PAYG and coding tokens).
-6. Run a small ramp test with Altare.
 
 ---
 
@@ -718,61 +706,6 @@ Requests sent with a key whose billing source is `token_plan` or `coding_plan`:
 
 ---
 
-## 10.1 Partner observability, metrics, and live logs
-
-### Qronos Admin → Partners (per-partner usage)
-
-For each partner account the admin panel shows:
-
-- total requests, tokens, charge, provider errors
-- usage by model
-- top end users (`x-partner-user-id`)
-- daily usage summary
-
-Raw attribution is stored on every usage row in `usage_events`:
-
-- `partnerId`
-- `partnerEndUserId`
-- `partnerApiKeyId`
-- model, tokens, charge, status, outcome, request ID
-
-### Qronos Admin → Metrics (runtime observability)
-
-Global runtime metrics are implemented and shown in the admin **Metrics** tab and in Prometheus `/metrics`:
-
-- inference request count and status counts
-- p50 / p95 / p99 request latency
-- p50 / p95 / p99 streaming TTFT
-- provider concurrency queue wait
-- **partner limiter queue wait**
-- **partner limit rejection count**
-- provider HTTP errors, provider 429 share and per-inference rate
-- Redis errors
-- DB pool acquire wait and active/idle/waiting counts
-- process uptime
-
-Notes:
-
-- Runtime metrics are currently **global per app instance**, not split by partner ID.
-- They reset on container restart.
-- Prometheus `/metrics` is private-network only unless `METRICS_TOKEN` is configured.
-- Per-partner runtime dashboards or labeled Prometheus series are not implemented yet.
-
-### Qronos Admin → Live requests (per-request live log)
-
-The admin live request monitor receives SSE events and stores a recent snapshot. Partner requests show:
-
-- partner name / partner ID
-- `x-partner-user-id`
-- billing source badge (`PAYG` or `Token Plan`)
-- model, provider, tokens, latency, TTFT, outcome, errors, request ID
-
-The live log can be searched by partner name, partner end-user ID, request ID, user, model, provider, or error text.
-
-For partner-specific dashboards or exported reports, Qronos admin can use the Partners usage panel or export from `usage_events`.
-
----
-
 ## 11. Idempotency and retries
 
 Qronos creates a new request ID for every HTTP call.
@@ -966,63 +899,7 @@ Use standard fields shown in sections 6 and 7. Qronos sanitizes/normalizes some 
 
 ---
 
-## 15. Qronos internal reference (for Qronos operators)
-
-### Main files
-
-| File | Responsibility |
-|---|---|
-| `server/partners.ts` | Partner accounts, API key creation/revoke, signing secret, usage summary |
-| `server/partnerGateway.ts` | Key detection, `x-partner-user-id` parsing, HMAC verification, limiter adapter |
-| `server/partnerLimiter.ts` | Partner + per-user RPM/concurrency/queue limiter with Redis/memory fallback |
-| `server/partnerContext.ts` | Per-request AsyncLocalStorage partner context |
-| `server/partnerWallet.ts` | Redis PAYG + Token Plan wallet reservation, idempotent settlement queue, batched DB flush |
-| `server/redisSharedState.ts` | Shared Redis client, sliding windows, partner/provider concurrency leases |
-| `server/openaiGateway.ts` | `/v1/chat/completions` partner integration |
-| `server/anthropicGateway.ts` | `/v1/messages` partner integration |
-| `server/observability.ts` | Runtime metrics (latency, TTFT, queue wait, 429s, Redis errors, DB pool wait) |
-| `server/providerCapacityConfig.ts` | Admin provider concurrency/queue settings |
-| `client/src/components/admin/partners/PartnerSection.tsx` | Admin partner UI |
-| `scripts/ensure-partner-tables.mjs` | Additive partner table/column migration script |
-
-### Database tables
-
-- `partner_accounts` — partner workspace config: linked `userId`, status, billing group, allowed models, signing settings, limits, notes
-- `partner_api_keys` — hashed partner keys (`qr_pt_...`), prefix, label, billingKeyGroup override, status, lastUsedAt, revokedAt
-- `usage_events` — partner attribution columns `partnerId`, `partnerEndUserId`, `partnerApiKeyId`
-
-### Redis keys
-
-- `qronos:v1:partner:<partnerId>:rpm` — partner RPM sliding window
-- `qronos:v1:partner:<partnerId>:user:<endUserId>:rpm` — per-user RPM window
-- `qronos:v1:partner:<partnerId>:active` — partner concurrency leases
-- `qronos:v1:partner:<partnerId>:user:<endUserId>:active` — per-user concurrency leases
-- `qronos:v1:partner:<partnerId>:waiting` — waiting queue counter
-- `qronos:v1:pw:<userId>` — partner wallet hash fields: `balance`, `active`, `pending`, `tokens`, `pendingTokens`
-- `qronos:v1:pw:settlements` — queued PAYG/token settlements for batch DB flush
-- `qronos:v1:pw:settled:<requestId>` — settlement idempotency key (1-hour TTL)
-- `qronos:v1:provider:<slug>:<slot>:active` — provider key concurrency leases
-
-### Admin operations
-
-Admin panel → **Partners**:
-
-- View/edit partner status, billing group, allowed models, limits
-- Create/revoke partner API keys
-- Generate/rotate signing secret and enable/disable HMAC requirement
-- View usage summary, by-model, daily, top end users
-
-Admin panel → **Capacity**:
-
-- Global and per-provider concurrency limits and queue wait limits
-
-Admin panel → **Metrics**:
-
-- Live latency, TTFT, provider/partner queue waits, provider 429 rate, Redis errors, DB pool wait
-
----
-
-## 16. Handover items from Qronos to Altare AI
+## 15. Handover items from Qronos to Altare AI
 
 Deliver separately over a secure channel:
 
@@ -1032,9 +909,3 @@ Deliver separately over a secure channel:
 - [ ] Confirmation of limits and billing mode
 - [ ] Qronos support contact / escalation channel
 - [ ] This document
-
-Do **not** send:
-- Qronos admin passcode
-- Qronos database/Redis credentials
-- Qronos internal provider API keys
-- Any other partner's key or data
