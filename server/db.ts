@@ -6995,32 +6995,30 @@ export async function flushUsageBuffer(): Promise<void> {
     }
 
     if (rollups.length > 0) {
-      for (const r of rollups) {
-        await db
-          .insert(dailyUsage)
-          .values({
-            userId: r.userId,
-            apiKeyId: r.apiKeyId,
-            usageDate: r.usageDate,
-            modelId: r.modelId,
-            requestCount: r.requestCount,
-            inputTokens: r.inputTokens,
-            outputTokens: r.outputTokens,
-            totalTokens: r.totalTokens,
-          })
-          .onDuplicateKeyUpdate({
-            set: {
-              requestCount: sql`${dailyUsage.requestCount} + ${r.requestCount}`,
-              inputTokens: sql`${dailyUsage.inputTokens} + ${r.inputTokens}`,
-              outputTokens: sql`${dailyUsage.outputTokens} + ${r.outputTokens}`,
-              totalTokens: sql`${dailyUsage.totalTokens} + ${r.totalTokens}`,
-              updatedAt: new Date(),
-            },
-          })
-          .catch(err => {
-            console.warn("[flushUsageBuffer] Error rolling up dailyUsage:", err);
-          });
-      }
+      await db
+        .insert(dailyUsage)
+        .values(rollups.map(r => ({
+          userId: r.userId,
+          apiKeyId: r.apiKeyId ?? null,
+          usageDate: r.usageDate,
+          modelId: r.modelId,
+          requestCount: r.requestCount,
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
+          totalTokens: r.totalTokens,
+        })))
+        .onDuplicateKeyUpdate({
+          set: {
+            requestCount: sql`${dailyUsage.requestCount} + values(${dailyUsage.requestCount})`,
+            inputTokens: sql`${dailyUsage.inputTokens} + values(${dailyUsage.inputTokens})`,
+            outputTokens: sql`${dailyUsage.outputTokens} + values(${dailyUsage.outputTokens})`,
+            totalTokens: sql`${dailyUsage.totalTokens} + values(${dailyUsage.totalTokens})`,
+            updatedAt: new Date(),
+          },
+        })
+        .catch(err => {
+          console.warn("[flushUsageBuffer] Error rolling up dailyUsage:", err);
+        });
     }
   } finally {
     _isFlushingUsage = false;

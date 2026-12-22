@@ -65,6 +65,7 @@ export const inferenceIpRateLimit = rateLimit({
   limit: 60,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  skip: (req: Request) => Boolean((req as any).partnerAuth),
   handler: (req: Request, res: Response) => {
     const isAnthropic = req.path.startsWith("/v1/messages");
     if (isAnthropic) {
@@ -96,6 +97,7 @@ export const managementApiRateLimit = rateLimit({
   limit: 20,
   standardHeaders: "draft-7",
   legacyHeaders: false,
+  skip: (req: Request) => Boolean((req as any).partnerAuth),
   message: {
     error: {
       message: "Rate limit exceeded for management API. Please wait a moment before trying again.",
@@ -125,7 +127,8 @@ export const globalIpRateLimit = rateLimit({
       p.startsWith("/api/trpc") ||
       p === "/favicon.ico" ||
       p === "/robots.txt" ||
-      p === "/api/health"
+      p === "/api/health" ||
+      Boolean((req as any).partnerAuth)
     );
   },
   message: {

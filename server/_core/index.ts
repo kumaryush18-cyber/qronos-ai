@@ -30,6 +30,7 @@ import { registerWebToolsGateway } from "../webToolsGateway";
 import { startDiscordBotService } from "../discordBotService";
 import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, QRONOS_JSON_BODY_LIMIT } from "../requestPayload";
 import { partnerRequestContextMiddleware } from "../partnerContext";
+import { partnerKeyDetectionMiddleware } from "../partnerGateway";
 import {
   globalIpRateLimit,
   orderCreationRateLimit,
@@ -66,22 +67,8 @@ async function startServer() {
   const app = express();
   app.set("trust proxy", 1);
   app.use(partnerRequestContextMiddleware);
+  app.use(partnerKeyDetectionMiddleware);
   const server = createServer(app);
-  // Claude Code sends complete tool and conversation histories. Keep a generous
-  // but bounded request size so valid long-running sessions do not fail locally.
-  app.use(
-    express.json({
-      limit: QRONOS_JSON_BODY_LIMIT,
-      verify: (req: any, _res, buf) => {
-        req.rawBody = buf;
-      },
-    })
-  );
-  app.use(express.urlencoded({ limit: QRONOS_JSON_BODY_LIMIT, extended: true }));
-  app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
-    if (!isRequestPayloadTooLarge(error)) return next(error);
-    return res.status(413).json(requestPayloadTooLargeResponse(req.path));
-  });
   // Allow browser SDK consumers to call the OpenAI-compatible endpoints with Bearer keys.
   // Rejects "null" origins explicitly; credentials are never permitted (credentials: false).
   app.use(
@@ -175,6 +162,22 @@ async function startServer() {
 
   // Inference endpoints IP rate limit (60 req/min)
   app.use(["/v1/chat/completions", "/v1/messages", "/api/playground/chat/completions"], inferenceIpRateLimit);
+
+  // Claude Code sends complete tool and conversation histories. Keep a generous
+  // but bounded request size so valid long-running sessions do not fail locally.
+  app.use(
+    express.json({
+      limit: QRONOS_JSON_BODY_LIMIT,
+      verify: (req: any, _res, buf) => {
+        req.rawBody = buf;
+      },
+    })
+  );
+  app.use(express.urlencoded({ limit: QRONOS_JSON_BODY_LIMIT, extended: true }));
+  app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (!isRequestPayloadTooLarge(error)) return next(error);
+    return res.status(413).json(requestPayloadTooLargeResponse(req.path));
+  });
 
   registerStorageProxy(app);
   registerOAuthRoutes(app);

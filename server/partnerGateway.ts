@@ -1,10 +1,34 @@
-import type { Request, Response } from "express";
-import type { PartnerAuth } from "./partners";
+import type { NextFunction, Request, Response } from "express";
+import { findPartnerByApiKey, isPartnerKeySecret, type PartnerAuth } from "./partners";
 import { partnerLimiter } from "./partnerLimiter";
 import { setPartnerRequestContext } from "./partnerContext";
 
 export const PARTNER_USER_HEADER = "x-partner-user-id";
 const END_USER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/;
+
+export function extractGatewaySecret(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (typeof auth === "string" && auth.startsWith("Bearer ")) return auth.slice(7).trim();
+  const key = req.headers["x-api-key"];
+  const value = Array.isArray(key) ? key[0] : key;
+  return typeof value === "string" ? value.trim() : null;
+}
+
+/**
+ * Detect a valid partner API key before the general IP rate limiters run.
+ * Invalid keys are not marked, so they still hit normal IP limits.
+ */
+export async function partnerKeyDetectionMiddleware(req: Request, _res: Response, next: NextFunction) {
+  const token = extractGatewaySecret(req);
+  if (!isPartnerKeySecret(token)) return next();
+  try {
+    const auth = await findPartnerByApiKey(token);
+    if (auth) (req as any).partnerAuth = auth;
+  } catch {
+    // fall through to normal authentication/limiting
+  }
+  next();
+}
 
 export function parsePartnerEndUserId(req: Request): string | null {
   const raw = req.headers[PARTNER_USER_HEADER];
