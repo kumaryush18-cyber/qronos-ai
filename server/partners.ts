@@ -463,16 +463,20 @@ export async function getPartnerUsageSummary(partnerId: number, days = 30) {
       .limit(25),
     db
       .select({
-        day: sql<string>`date(${usageEvents.createdAt})`,
+        day: sql<string>`DATE_FORMAT(${usageEvents.createdAt}, '%Y-%m-%d')`,
         requests: sql<number>`count(*)`,
         totalTokens: sql<number>`coalesce(sum(${usageEvents.totalTokens}), 0)`,
         chargeNanos: sql<number>`coalesce(sum(${usageEvents.chargeNanos}), 0)`,
       })
       .from(usageEvents)
       .where(baseWhere)
-      .groupBy(sql`date(${usageEvents.createdAt})`)
-      .orderBy(desc(sql`date(${usageEvents.createdAt})`))
-      .limit(boundedDays),
+      .groupBy(sql`DATE_FORMAT(${usageEvents.createdAt}, '%Y-%m-%d')`)
+      .orderBy(desc(sql`DATE_FORMAT(${usageEvents.createdAt}, '%Y-%m-%d')`))
+      .limit(boundedDays)
+      .catch((error: any) => {
+        console.warn("[partner-usage] daily aggregation failed:", error?.message || String(error));
+        return [];
+      }),
   ]);
 
   const totals = totalsRows[0] ?? { requests: 0, totalTokens: 0, chargeNanos: 0, errors: 0 };
