@@ -607,31 +607,20 @@ export default function Home() {
       </section>
 
       {/* =========================================================
-          FLUTED GLASS — interactive reeded background below hero
+          FLUTED GLASS — continuous interactive background below hero
       ========================================================= */}
-      <section className="relative isolate min-h-[560px] sm:min-h-[640px] overflow-hidden border-t border-white/[0.08] bg-[#070a08]">
-        <FlutedGlassBackground className="absolute inset-0" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-black/25" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black/55 via-transparent to-transparent" />
-        <div className="relative z-10 mx-auto flex min-h-[560px] sm:min-h-[640px] max-w-[1344px] flex-col justify-end px-4 py-12 sm:px-6 md:px-8 lg:px-12 lg:py-16">
-          <div className="max-w-2xl">
-            <p className="text-[10px] font-mono uppercase tracking-[0.22em] text-zinc-200/70">
-              Fluted glass background
-            </p>
-            <h2 className="mt-3 font-display text-[clamp(2rem,5vw,4.25rem)] leading-[0.95] tracking-tight text-white">
-              Every edge, gently bent.
-            </h2>
-            <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-200/80 sm:text-base">
-              Move your pointer across the glass. Each rib bends and squeezes the image around your cursor.
-            </p>
-          </div>
+      <div className="relative isolate">
+        <div className="pointer-events-none sticky top-0 z-0 h-screen w-full overflow-hidden">
+          <FlutedGlassBackground className="absolute inset-0" />
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(2,5,3,0.32)_0%,rgba(2,5,3,0.5)_45%,rgba(2,5,3,0.62)_100%)]" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,rgba(0,0,0,0.35)_78%,rgba(0,0,0,0.6)_100%)]" />
         </div>
-      </section>
+        <div className="relative z-10 bg-[#010101]/45 -mt-[100vh]">
 
       {/* =========================================================
           FEATURES — stateful execution, live schedule preview
       ========================================================= */}
-      <section id="features" className="relative overflow-hidden pt-24 lg:pt-32 bg-[#010101]">
+      <section id="features" className="relative overflow-hidden pt-24 lg:pt-32 bg-transparent">
         <motion.div
           initial={{ opacity: 0, y: 32 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -699,7 +688,7 @@ export default function Home() {
       {/* =========================================================
           HOW IT WORKS — durable autonomy, live pipeline
       ========================================================= */}
-      <section id="how-it-works" className="relative overflow-hidden py-24 lg:py-32 bg-[#010101]">
+      <section id="how-it-works" className="relative overflow-hidden py-24 lg:py-32 bg-transparent">
         <motion.div
           initial={{ opacity: 0, y: 32 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -742,7 +731,7 @@ export default function Home() {
       {/* =========================================================
           INSIGHTS — live telemetry
       ========================================================= */}
-      <section id="insights" className="relative overflow-hidden py-24 lg:py-32 bg-[#010101]">
+      <section id="insights" className="relative overflow-hidden py-24 lg:py-32 bg-transparent">
         <motion.div
           initial={{ opacity: 0, y: 32 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -783,7 +772,7 @@ export default function Home() {
       {/* =========================================================
           PLATFORM EXPLAINERS — core architecture & features
       ========================================================= */}
-      <section className="relative overflow-hidden py-24 lg:py-32 bg-[#010101]">
+      <section className="relative overflow-hidden py-24 lg:py-32 bg-transparent">
         <div className="mx-auto max-w-[1344px] px-4 sm:px-6 md:px-8 lg:px-12">
           <motion.div
             initial={{ opacity: 0, y: 30, filter: "blur(4px)" }}
@@ -809,7 +798,7 @@ export default function Home() {
       {/* =========================================================
           PRICING
       ========================================================= */}
-      <section id="pricing" className="relative overflow-hidden py-24 lg:py-32 bg-[#010101]">
+      <section id="pricing" className="relative overflow-hidden py-24 lg:py-32 bg-transparent">
         <div className="mx-auto max-w-[1344px] px-4 sm:px-6 md:px-8 lg:px-12">
           <div className="max-w-3xl">
             <div className="flex items-center gap-3 flex-wrap">
@@ -852,7 +841,7 @@ export default function Home() {
       {/* =========================================================
           TESTIMONIALS — Teams moving faster with autonomous work
       ========================================================= */}
-      <section id="customers" className="relative overflow-hidden py-24 lg:py-32 bg-[#010101]">
+      <section id="customers" className="relative overflow-hidden py-24 lg:py-32 bg-transparent">
         <div className="mx-auto max-w-[1344px] px-4 sm:px-6 md:px-8 lg:px-12">
           <div className="max-w-3xl">
             <p className="text-xs font-mono uppercase tracking-[0.2em] text-zinc-500">Customers</p>
@@ -918,7 +907,7 @@ export default function Home() {
       {/* =========================================================
           CLOSING CTA
       ========================================================= */}
-      <section className="relative overflow-hidden py-28 lg:py-36 bg-[#010101] border-t border-white/[0.08]">
+      <section className="relative overflow-hidden py-28 lg:py-36 bg-transparent border-t border-white/[0.08]">
         <motion.div
           initial={{ opacity: 0, y: 32 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -973,7 +962,7 @@ export default function Home() {
       {/* =========================================================
           FOOTER
       ========================================================= */}
-      <footer className="relative bg-[#010101] border-t border-white/10">
+      <footer className="relative bg-[#020403]/35 backdrop-blur-[1px] border-t border-white/10">
         <div className="mx-auto max-w-[1344px] px-4 sm:px-6 md:px-8 lg:px-12 py-14">
           <div className="flex flex-col gap-10 md:flex-row md:justify-between">
             <div className="max-w-sm">
@@ -1044,6 +1033,8 @@ export default function Home() {
           </div>
         </div>
       </footer>
+        </div>
+      </div>
     </div>
   );
 }

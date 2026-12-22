@@ -13,7 +13,7 @@ type FlutedGlassBackgroundProps = {
 const VIEW_W = 1586;
 const VIEW_H = 992;
 const TEX_ASPECT = VIEW_W / VIEW_H;
-const BACKGROUND_SRC = "/fluted/fluted-bg.jpg";
+const BACKGROUND_SRC = "/fluted/fluted-bg-abstract.jpg";
 
 export function FlutedGlassBackground({ className = "", ribs = 38 }: FlutedGlassBackgroundProps) {
   const containerRef = useRef<HTMLDivElement>(null);
