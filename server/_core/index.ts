@@ -6,6 +6,7 @@ import path from "path";
 import rateLimit from "express-rate-limit";
 import { createServer } from "http";
 import net from "net";
+import { timingSafeEqual } from "node:crypto";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
 import { registerGoogleOAuthRoutes } from "../googleOAuth";
@@ -32,6 +33,8 @@ import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, QRONOS_JSON_B
 import { partnerRequestContextMiddleware } from "../partnerContext";
 import { partnerKeyDetectionMiddleware } from "../partnerGateway";
 import { closeRedisClient, getRedisStatus } from "../redisSharedState";
+import { startPartnerWalletWorker } from "../partnerWallet";
+import { inferenceMetricsMiddleware, renderPrometheusMetrics } from "../observability";
 import {
   globalIpRateLimit,
   orderCreationRateLimit,
@@ -40,7 +43,7 @@ import {
   inferenceIpRateLimit,
 } from "../rateLimiters";
 import { appRouter } from "../routers";
-import { clearLegacyAdministratorRoles, ensureCatalogue, loadAndCacheModelPricingOverrides, ensureDefaultCompactScalingConfigs, ensureReviewerAccount } from "../db";
+import { clearLegacyAdministratorRoles, ensureCatalogue, getDbPoolStats, loadAndCacheModelPricingOverrides, ensureDefaultCompactScalingConfigs, ensureReviewerAccount } from "../db";
 import { hydrateIdentityWatchTerms } from "../universalModelProviders";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
@@ -69,6 +72,7 @@ async function startServer() {
   app.set("trust proxy", 1);
   app.use(partnerRequestContextMiddleware);
   app.use(partnerKeyDetectionMiddleware);
+  app.use(inferenceMetricsMiddleware);
   const server = createServer(app);
   // Allow browser SDK consumers to call the OpenAI-compatible endpoints with Bearer keys.
   // Rejects "null" origins explicitly; credentials are never permitted (credentials: false).
@@ -88,6 +92,33 @@ async function startServer() {
   // Healthcheck endpoint for container ingress and monitoring
   app.get("/api/health", (_req, res) => {
     res.status(200).json({ status: "ok", timestamp: new Date().toISOString(), redis: getRedisStatus() });
+  });
+
+  // Prometheus metrics. Public callers need METRICS_TOKEN; private/local scrapes work without it.
+  app.get("/metrics", (req, res) => {
+    const expectedToken = process.env.METRICS_TOKEN?.trim();
+    if (expectedToken) {
+      const rawHeader = req.headers["x-metrics-token"];
+      const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+      const bearer = typeof req.headers.authorization === "string" && req.headers.authorization.startsWith("Bearer ")
+        ? req.headers.authorization.slice(7).trim()
+        : "";
+      const provided = headerValue || bearer;
+      const ok = Boolean(provided) && provided!.length === expectedToken.length && timingSafeEqual(Buffer.from(provided!), Buffer.from(expectedToken));
+      if (!ok) {
+        res.status(401).type("text/plain").send("Unauthorized\n");
+        return;
+      }
+    } else {
+      const rawIp = req.ip || req.socket.remoteAddress || "";
+      const ip = rawIp.startsWith("::ffff:") ? rawIp.slice(7) : rawIp;
+      const isPrivate = ip === "::1" || ip === "127.0.0.1" || ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[01])\./.test(ip);
+      if (!isPrivate) {
+        res.status(403).type("text/plain").send("Metrics are only available from the private network unless METRICS_TOKEN is set.\n");
+        return;
+      }
+    }
+    res.status(200).type("text/plain; version=0.0.4; charset=utf-8").send(renderPrometheusMetrics(getDbPoolStats()));
   });
 
   // Direct handler for /favicon.ico for Googlebot, search engines, and browsers
@@ -248,6 +279,7 @@ async function startServer() {
 
   server.listen(port, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${port}/`);
+    startPartnerWalletWorker();
   });
 
   const shutdown = () => {

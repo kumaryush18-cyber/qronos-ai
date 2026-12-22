@@ -59,7 +59,6 @@ import {
   ensureCreditAccount,
   isUserCreditsEnabled,
   recordManagedProviderKeyOutcome,
-  settleReservedCredit,
   touchApiKey,
   tryAcquireRenderNimProxyEndpoint,
   tryAcquireBaiCredentialCapacityLease,
@@ -85,6 +84,9 @@ import {
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
 import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
+import { setPartnerRequestContext } from "./partnerContext";
+import { recordProviderHttpStatus } from "./observability";
+import { reservePartnerPaygCredit, reservePartnerTokenPlanCredit, settlePartnerAwareCredit } from "./partnerWallet";
 import { getEffectiveModelPricing } from "./creditPricing";
 import { getSolPriceUsd } from "./solanaPayGateway";
 import { getWhopPaygCheckoutUrl, getWhopTokenPlanCheckoutUrl } from "@shared/paymentTiers";
@@ -1178,6 +1180,7 @@ function createResponseStartDeadline(signal: AbortSignal) {
 }
 
 function retryableProviderStatus(status: number) {
+  recordProviderHttpStatus(status);
   return status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
 }
 
@@ -4749,7 +4752,7 @@ export async function runPlaygroundCompletion(input: {
       const payload = await upstream.json().catch(() => null);
       const message = publicProviderErrorMessage(upstream.status);
       const durationMs = Date.now() - startedAt;
-      await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
+      await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: false, status: "provider_error", outcome: "upstream_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: durationMs, durationMs, ttftMs: durationMs, errorMessage: message });
       throw new QronosPlaygroundError("provider_unavailable", message);
     }
@@ -4759,7 +4762,7 @@ export async function runPlaygroundCompletion(input: {
     if (!payload || isManagedProviderFailurePayload(payload) || !content || ((input.model === "claude-opus-5" || input.model === "claude-fable-5.1" || input.model === "gpt-6-astra") && isClaudeOpus5ZeroOutputFailure(payload))) {
       const message = publicProviderErrorMessage();
       const durationMs = Date.now() - startedAt;
-      await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider response was invalid" });
+      await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider response was invalid" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: false, status: "provider_error", outcome: "upstream_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: durationMs, durationMs, ttftMs: durationMs, errorMessage: message });
       throw new QronosPlaygroundError("provider_unavailable", message);
     }
@@ -4767,7 +4770,7 @@ export async function runPlaygroundCompletion(input: {
     const fallbackText = (content || "") + (thinking ? `\n${thinking}` : "");
     const tokens = normalizedTokens(usageFrom(payload), estimatedInputTokens, fallbackText);
     const chargeNanos = calculateCreditChargeNanos(input.model, tokens.inputTokens, tokens.outputTokens, playgroundTier);
-    const settlement = await settleReservedCredit({
+    const settlement = await settlePartnerAwareCredit({
       userId: input.userId,
       requestId,
       reservedNanos,
@@ -4819,11 +4822,11 @@ export async function runPlaygroundCompletion(input: {
   } catch (error) {
     if (error instanceof QronosPlaygroundError) throw error;
     if (error instanceof MultimodalRoutingError || (error as any)?.name === "MultimodalRoutingError") {
-      await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
+      await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
       throw new QronosPlaygroundError("invalid_messages", (error as Error).message);
     }
     const message = publicProviderErrorMessage();
-    await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request did not complete" });
+    await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request did not complete" });
     await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: false, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: providerContext.providerLabel, latencyMs: Date.now() - startedAt, errorMessage: message });
     throw new QronosPlaygroundError("provider_unavailable", message);
   } finally {
@@ -4933,14 +4936,14 @@ async function streamPlaygroundCompletion(input: {
     if (!upstream.ok) {
       const payload = await upstream.json().catch(() => null);
       const message = publicProviderErrorMessage(upstream.status);
-      await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
+      await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: true, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message });
       throw new QronosPlaygroundError("provider_unavailable", message);
     }
     const reader = upstream.body?.getReader();
     if (!reader) {
       const message = publicProviderErrorMessage();
-      await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider returned an empty stream" });
+      await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider returned an empty stream" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: true, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message });
       throw new QronosPlaygroundError("provider_unavailable", publicProviderErrorMessage());
     }
@@ -5056,7 +5059,7 @@ async function streamPlaygroundCompletion(input: {
 
       const tokens = normalizedTokens(finalUsage, estimatedInputTokens, streamedOutputText);
       const chargeNanos = (streamFailed || clientDisconnected) ? 0 : calculateCreditChargeNanos(input.model, tokens.inputTokens, tokens.outputTokens, playgroundTier);
-      const settlement = await settleReservedCredit({
+      const settlement = await settlePartnerAwareCredit({
         userId: input.userId,
         requestId,
         reservedNanos,
@@ -5105,11 +5108,11 @@ async function streamPlaygroundCompletion(input: {
     clearTimeout(timeout);
     if (error instanceof QronosPlaygroundError) throw error;
     if (error instanceof MultimodalRoutingError || (error as any)?.name === "MultimodalRoutingError") {
-      await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
+      await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
       throw new QronosPlaygroundError("invalid_messages", (error as Error).message);
     }
     const message = publicProviderErrorMessage();
-    await settleReservedCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Playground streaming request did not complete" });
+    await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Playground streaming request did not complete" });
     await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: true, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: providerContext.providerLabel, latencyMs: Date.now() - startedAt, errorMessage: message });
     throw new QronosPlaygroundError("provider_unavailable", publicProviderErrorMessage());
   }
@@ -5797,7 +5800,28 @@ export function registerOpenAiGateway(app: Express) {
       didCompactScalingTrigger = true;
     }
     const reservedNanos = calculateCreditChargeNanos(model, estimatedInputTokens, await effectiveReservationMaxOutputTokens(model, upstreamInput, { userId: key.userId }), pricingTier);
-    const reservation = await reserveCredit(key.userId, reservedNanos, requestId, { keyGroup });
+    let reservation:
+      | Awaited<ReturnType<typeof reserveCredit>>
+      | NonNullable<Awaited<ReturnType<typeof reservePartnerTokenPlanCredit>>>
+      | null = null;
+    let partnerWalletGroup: "payg" | "token_plan" | null = null;
+    if (partnerAuth && keyGroup === "payg") {
+      const shared = await reservePartnerPaygCredit(key.userId, reservedNanos, requestId);
+      if (shared) {
+        reservation = shared;
+        if (shared.authorized) partnerWalletGroup = "payg";
+      }
+    } else if (partnerAuth && isTokenPlan) {
+      const shared = await reservePartnerTokenPlanCredit(key.userId, requestId);
+      if (shared) {
+        reservation = shared;
+        if (shared.authorized) partnerWalletGroup = "token_plan";
+      }
+    }
+    if (!reservation) {
+      reservation = await reserveCredit(key.userId, reservedNanos, requestId, { keyGroup });
+    }
+    if (partnerAuth) setPartnerRequestContext({ partnerWalletGroup });
     if (!reservation.authorized) {
       return errorResponse(
         res,
@@ -5844,12 +5868,12 @@ export function registerOpenAiGateway(app: Express) {
     } catch (error) {
       clearTimeout(timeout);
       if (error instanceof MultimodalRoutingError || (error as any)?.name === "MultimodalRoutingError") {
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
         return errorResponse(res, requestId, (error as any).statusCode || 400, (error as Error).message, "invalid_request_error");
       }
       const message = publicProviderErrorMessage();
       const rawError = providerContext.rawErrorMessage || (error instanceof Error ? error.message : "Provider request did not complete");
-      await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request did not complete" });
+      await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request did not complete" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: input.model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
       return errorResponse(res, requestId, 503, message, "provider_unavailable");
     }
@@ -5877,13 +5901,13 @@ export function registerOpenAiGateway(app: Express) {
     if (!upstream.ok) {
       const payload = await upstream.json().catch(() => null);
       if (upstream.status === 400 && payload?.error) {
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Safety policy rejection" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Safety policy rejection" });
         return res.status(400).json(payload);
       }
       const message = publicProviderErrorMessage(upstream.status);
       const rawError = providerContext.rawErrorMessage
         || (payload?.error?.message ? `[${providerContext.providerLabel || 'Upstream'} HTTP ${upstream.status}] ${payload.error.message}` : `[${providerContext.providerLabel || 'Upstream'}] HTTP ${upstream.status} returned by upstream provider`);
-      await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
+      await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: input.model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
       const status = publicProviderFailureStatus(upstream.status);
       return errorResponse(res, requestId, status, message, "provider_unavailable");
@@ -5896,7 +5920,7 @@ export function registerOpenAiGateway(app: Express) {
       if (!payload || isManagedProviderFailurePayload(payload) || ((input.model === "claude-opus-5" || input.model === "claude-opus-5.5" || input.model === "claude-fable-5.1" || input.model === "gpt-6-astra") && isClaudeOpus5ZeroOutputFailure(payload))) {
         const message = publicProviderErrorMessage();
         const rawError = providerContext.rawErrorMessage || `[${providerContext.providerLabel || 'Upstream'}] Empty or zero-output response returned by provider.`;
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider response was invalid" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider response was invalid" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: input.model, source: "api", client, stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
         if ((input.model === "claude-opus-5" || input.model === "claude-opus-5.5" || input.model === "gpt-6-astra") && providerContext.providerLabel) {
           const diagnostic = isClaudeOpus5ZeroOutputFailure(payload)
@@ -5943,7 +5967,7 @@ export function registerOpenAiGateway(app: Express) {
       const fallbackText = (content || "") + (thinking && !isReasoningOnly ? `\n${thinking}` : "");
       const tokens = normalizedTokens(usageFrom(payload), estimatedInputTokens, fallbackText);
       const chargeNanos = calculateCreditChargeNanos(input.model as QronosModelId, tokens.inputTokens, tokens.outputTokens, pricingTier);
-      const settlement = await settleReservedCredit({
+      const settlement = await settlePartnerAwareCredit({
         userId: key.userId,
         requestId,
         reservedNanos,
@@ -6083,7 +6107,7 @@ export function registerOpenAiGateway(app: Express) {
     const reader = upstream.body?.getReader();
     if (!reader) {
       clearTimeout(timeout);
-      await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider returned an empty stream" });
+      await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider returned an empty stream" });
       return errorResponse(res, requestId, 503, publicProviderErrorMessage(), "provider_unavailable");
     }
 
@@ -6342,7 +6366,7 @@ export function registerOpenAiGateway(app: Express) {
 
       const tokens = normalizedTokens(finalUsage, estimatedInputTokens, streamedOutputText);
       const chargeNanos = (streamFailed || clientDisconnected) ? 0 : calculateCreditChargeNanos(input.model as QronosModelId, tokens.inputTokens, tokens.outputTokens, pricingTier);
-      const settlement = await settleReservedCredit({
+      const settlement = await settlePartnerAwareCredit({
         userId: key.userId,
         requestId,
         reservedNanos,

@@ -1,4 +1,5 @@
 import Redis from "ioredis";
+import { recordRedisError } from "./observability";
 
 let client: Redis | null = null;
 let lastErrorLogAt = 0;
@@ -7,6 +8,7 @@ const KEY_PREFIX = "qronos:v1:";
 const COMMAND_TIMEOUT_MS = 1500;
 
 function logRedisError(message: string) {
+  recordRedisError();
   const now = Date.now();
   if (now - lastErrorLogAt < 30_000) return;
   lastErrorLogAt = now;

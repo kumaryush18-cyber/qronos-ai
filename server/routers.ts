@@ -212,6 +212,10 @@ import { PUBLIC_PROVIDER_ERROR_MESSAGE, runPlaygroundCompletion, QronosPlaygroun
 import { verifyAdminPasscode } from "./adminPasscode";
 import { getOrcaRouterCredentialPoolStatus, getOrcaRouterSlotRequestCounts, invalidateOrcaRouterCredentialPool, ORCA_ROUTER_CREDENTIAL_POOL_SIZE, validateOrcaRouterCredential } from "./orcaRouterCredentials";
 import { buildSpecialReferralCampaignUrl } from "../shared/referrals";
+import { getProviderCapacityConfig, updateProviderCapacityConfig } from "./providerCapacityConfig";
+import { listKnownProviderSlugs } from "./providerCredentialTelemetry";
+import { getRedisStatus } from "./redisSharedState";
+import { getObservabilitySnapshot } from "./observability";
 import { listUserDodoPayments, listAllDodoPayments, syncDodoPaymentsFromApi } from "./dodoPaymentsGateway";
 import { getAllEffectiveModelPricing } from "./creditPricing";
 import {
@@ -2067,6 +2071,55 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
           entityId: String(input.partnerId),
         });
         return { success: true } as const;
+      }),
+    runtimeMetrics: adminProcedure.query(async () => {
+      const snapshot = getObservabilitySnapshot();
+      const { getDbPoolStats } = await import("./db");
+      const dbPool = getDbPoolStats();
+      return {
+        ...snapshot,
+        dbPool: { ...snapshot.dbPool, ...dbPool },
+        redis: { ...snapshot.redis, ...getRedisStatus() },
+      };
+    }),
+    providerCapacity: adminProcedure.query(async () => {
+      const view = await getProviderCapacityConfig();
+      return {
+        ...view,
+        knownProviders: listKnownProviderSlugs(),
+        redis: getRedisStatus(),
+      };
+    }),
+    updateProviderCapacity: adminProcedure
+      .input(
+        z.object({
+          maxConcurrentPerKey: z.number().int().min(1).max(2000).nullable().optional(),
+          queueWaitMs: z.number().int().min(0).max(120_000).nullable().optional(),
+          providers: z
+            .array(
+              z.object({
+                providerSlug: z.string().trim().min(1).max(120),
+                maxConcurrentPerKey: z.number().int().min(1).max(2000).nullable().optional(),
+                queueWaitMs: z.number().int().min(0).max(120_000).nullable().optional(),
+              })
+            )
+            .max(200)
+            .optional(),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const view = await updateProviderCapacityConfig(input, ctx.user.id);
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: "provider.capacity.updated",
+          entityType: "provider_capacity",
+          entityId: "global",
+          metadata: {
+            effective: view.effective,
+            overrides: Object.keys(view.config.providers).length,
+          },
+        });
+        return view;
       }),
     flags: adminProcedure.query(() => listOpenFlags()),
     accessRequests: adminProcedure

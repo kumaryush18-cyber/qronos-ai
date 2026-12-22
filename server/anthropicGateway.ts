@@ -21,7 +21,6 @@ import {
   recordUsage,
   reserveCredit,
   isUserCreditsEnabled,
-  settleReservedCredit,
   storeGlmToolContinuation,
   touchApiKey,
   isUserMessageLoggingEnabled,
@@ -32,6 +31,8 @@ import {
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
 import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
+import { setPartnerRequestContext } from "./partnerContext";
+import { reservePartnerPaygCredit, reservePartnerTokenPlanCredit, settlePartnerAwareCredit } from "./partnerWallet";
 import { resolveCountryFromRequest, recordUserGeo } from "./geo";
 import type { GlmPrivateToolContinuation } from "./glmToolContinuationVault";
 import { calculateCreditChargeNanos, normalizedBillableMaxOutputTokens, type PricingTier } from "./creditPricing";
@@ -1052,7 +1053,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
   } catch (error) {
     clearTimeout(timeout);
     const message = error instanceof Error && error.name === "AbortError" ? "The selected provider timed out. Retry this request." : "The selected provider is temporarily unavailable.";
-    await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Native TokenRouter Messages provider request did not complete" });
+    await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Native TokenRouter Messages provider request did not complete" });
     await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerLabel, multimodalTag || isMultimodal), latencyMs: Date.now() - startedAt, errorMessage: message });
     return respondError(res, requestId, 503, "api_error", message);
   }
@@ -1061,7 +1062,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
     const message = publicProviderFailureStatus(upstream.status) === 503 && (upstream.status === 401 || upstream.status === 403)
       ? "The selected provider temporarily denied this request after secure credential failover. Retry shortly or choose another model."
       : "The selected provider could not process this request.";
-    await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Native TokenRouter Messages provider returned an error" });
+    await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Native TokenRouter Messages provider returned an error" });
     await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerLabel, multimodalTag || isMultimodal), latencyMs: Date.now() - startedAt, errorMessage: message });
     const status = publicProviderFailureStatus(upstream.status);
     return respondError(res, requestId, status, "api_error", message);
@@ -1074,14 +1075,14 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
     const response = nativeTokenRouterResponse(model, payload);
     if (!response) {
       const message = "The selected provider returned an invalid response.";
-      await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Native TokenRouter Messages provider returned an invalid response" });
+      await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Native TokenRouter Messages provider returned an invalid response" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerLabel, multimodalTag || isMultimodal), latencyMs: Date.now() - startedAt, errorMessage: message });
       return respondError(res, requestId, 503, "api_error", message);
     }
     const outputText = response.content?.map((c: any) => typeof c === "object" && c && "text" in c ? (c as { text: string }).text : "").join("\n") ?? "";
     const tokens = normalizedTokens(usageFrom(response), estimatedInputTokens, outputText);
     const chargeNanos = calculateCreditChargeNanos(model, tokens.inputTokens, tokens.outputTokens, pricingTier);
-    const settlement = await settleReservedCredit({
+    const settlement = await settlePartnerAwareCredit({
       userId: key.userId,
       requestId,
       reservedNanos,
@@ -1160,7 +1161,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
   const reader = upstream.body?.getReader();
   if (!reader) {
     clearTimeout(timeout);
-    await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Native TokenRouter Messages provider returned an empty stream" });
+    await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Native TokenRouter Messages provider returned an empty stream" });
     return res.end();
   }
   const decoder = new TextDecoder();
@@ -1264,7 +1265,7 @@ async function handleNativeTokenRouterMessagesRequest(req: Request, res: Respons
 
     const tokens = normalizedTokens(usage, estimatedInputTokens, streamedOutputText);
     const chargeNanos = (failed || clientDisconnected) ? 0 : calculateCreditChargeNanos(model, tokens.inputTokens, tokens.outputTokens, pricingTier);
-    const settlement = await settleReservedCredit({
+    const settlement = await settlePartnerAwareCredit({
       userId: key.userId,
       requestId,
       reservedNanos,
@@ -1530,7 +1531,28 @@ export function registerAnthropicMessagesGateway(app: Express) {
       (upstreamInput as any).stream_options = { include_usage: true };
     }
     const reservedNanos = calculateCreditChargeNanos(model, estimatedInputTokens, normalizedBillableMaxOutputTokens(upstreamInput.max_tokens), pricingTier);
-    const reservation = await reserveCredit(key.userId, reservedNanos, requestId, { keyGroup });
+    let reservation:
+      | Awaited<ReturnType<typeof reserveCredit>>
+      | NonNullable<Awaited<ReturnType<typeof reservePartnerTokenPlanCredit>>>
+      | null = null;
+    let partnerWalletGroup: "payg" | "token_plan" | null = null;
+    if (partnerAuth && keyGroup === "payg") {
+      const shared = await reservePartnerPaygCredit(key.userId, reservedNanos, requestId);
+      if (shared) {
+        reservation = shared;
+        if (shared.authorized) partnerWalletGroup = "payg";
+      }
+    } else if (partnerAuth && isTokenPlan) {
+      const shared = await reservePartnerTokenPlanCredit(key.userId, requestId);
+      if (shared) {
+        reservation = shared;
+        if (shared.authorized) partnerWalletGroup = "token_plan";
+      }
+    }
+    if (!reservation) {
+      reservation = await reserveCredit(key.userId, reservedNanos, requestId, { keyGroup });
+    }
+    if (partnerAuth) setPartnerRequestContext({ partnerWalletGroup });
     if (!reservation.authorized) {
       return respondError(
         res,
@@ -1574,7 +1596,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
     } catch (error) {
       clearTimeout(timeout);
       if (error instanceof MultimodalRoutingError || (error as any)?.name === "MultimodalRoutingError") {
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
         await recordUsage({
           requestId,
           userId: key.userId,
@@ -1594,7 +1616,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       }
       const message = publicProviderErrorMessage();
       const rawError = providerContext.rawErrorMessage || (error instanceof Error ? error.message : "Anthropic Messages provider request did not complete");
-      await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Anthropic Messages provider request did not complete" });
+      await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Anthropic Messages provider request did not complete" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
       return respondError(res, requestId, 503, "api_error", message);
     }
@@ -1609,7 +1631,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       );
       if (isPromptTooLong) {
         const errorMsg = upstreamErrorMsg || "prompt is too long";
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Prompt exceeded token limits" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Prompt exceeded token limits" });
         await recordUsage({
           requestId,
           userId: key.userId,
@@ -1651,7 +1673,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
         const message = publicProviderErrorMessage(upstream.status);
         const rawError = providerContext.rawErrorMessage
           || (payload?.error?.message ? `[${providerContext.providerLabel || 'Upstream'} HTTP ${upstream.status}] ${payload.error.message}` : `[${providerContext.providerLabel || 'Upstream'}] HTTP ${upstream.status} returned by upstream provider`);
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Anthropic Messages provider returned an error" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Anthropic Messages provider returned an error" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
         const status = publicProviderFailureStatus(upstream.status);
         return respondError(res, requestId, status, "api_error", message);
@@ -1665,7 +1687,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       if (!payload || ((model === "claude-opus-5" || model === "claude-opus-5.5" || model === "claude-fable-5.1" || model === "gpt-6-astra") && isClaudeOpus5ZeroOutputFailure(payload))) {
         const message = publicProviderErrorMessage();
         const rawError = providerContext.rawErrorMessage || `[${providerContext.providerLabel || 'Upstream'}] Empty or zero-output response returned by provider.`;
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages provider returned an invalid response" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages provider returned an invalid response" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
         return respondError(res, requestId, 503, "api_error", message);
       }
@@ -1677,7 +1699,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
         const outputText = response.content?.map(c => typeof c === "object" && c && "text" in c ? (c as { text: string }).text : "").join("\n") ?? "";
         const tokens = normalizedTokens(usageFrom(payload), estimatedInputTokens, outputText);
         const chargeNanos = calculateCreditChargeNanos(model, tokens.inputTokens, tokens.outputTokens, pricingTier);
-        const settlement = await settleReservedCredit({
+        const settlement = await settlePartnerAwareCredit({
           userId: key.userId,
           requestId,
           reservedNanos,
@@ -1795,7 +1817,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       } catch (error) {
         const message = publicProviderErrorMessage();
         const rawError = `[Translation Error] ${error instanceof Error ? error.message : "Anthropic Messages response translation failed"}`;
-        await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages response translation failed" });
+        await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages response translation failed" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
         return respondError(res, requestId, 503, "api_error", message);
       }
@@ -1842,7 +1864,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
     const reader = upstream.body?.getReader();
     if (!reader) {
       clearTimeout(timeout);
-      await settleReservedCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages provider returned an empty stream" });
+      await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages provider returned an empty stream" });
       return res.end();
     }
     const decoder = new TextDecoder();
@@ -2104,7 +2126,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       }
       const tokens = normalizedTokens(usage, estimatedInputTokens, streamedOutputText);
       const chargeNanos = (failed || clientDisconnected) ? 0 : calculateCreditChargeNanos(model, tokens.inputTokens, tokens.outputTokens, pricingTier);
-      const settlement = await settleReservedCredit({
+      const settlement = await settlePartnerAwareCredit({
         userId: key.userId,
         requestId,
         reservedNanos,

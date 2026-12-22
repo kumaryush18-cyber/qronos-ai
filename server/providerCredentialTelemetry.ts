@@ -1,6 +1,8 @@
 import { CLAUDE_OPUS5_PROVIDER_SLUG, CLUSTER_PROTOCOL_PROVIDER_SLUG, FXQIDIAN_PROVIDER_SLUG, TOKENHARBOR_PROVIDER_SLUG, TOKENROUTER_PROVIDER_SLUG } from "./modelCatalogue";
 import { randomUUID } from "node:crypto";
 import { getRedisClient, redisAcquireProviderSlot, redisReleaseProviderSlot } from "./redisSharedState";
+import { getProviderCapacityFor } from "./providerCapacityConfig";
+import { recordProviderPerformanceObserved, recordProviderQueueWaitMs } from "./observability";
 
 export type CredentialTelemetryProvider =
   | typeof FXQIDIAN_PROVIDER_SLUG
@@ -100,19 +102,10 @@ const providerSlotWaiters = new Map<string, Array<{
   reject: (error: Error) => void;
   timer: NodeJS.Timeout;
   settled: boolean;
+  enqueuedAt: number;
 }>>();
 
-function providerKeyMaxConcurrent() {
-  const value = Number(process.env.QRONOS_PROVIDER_KEY_MAX_CONCURRENT ?? 50);
-  return Number.isFinite(value) && value >= 1 ? Math.trunc(value) : 50;
-}
-
-function providerQueueWaitMs() {
-  const value = Number(process.env.QRONOS_PROVIDER_QUEUE_WAIT_MS ?? 10_000);
-  return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 10_000;
-}
-
-function makeSlotRelease(providerSlug: CredentialTelemetryProvider, slot: number) {
+function makeSlotRelease(providerSlug: CredentialTelemetryProvider, slot: number, maxConcurrent: number) {
   let released = false;
   return () => {
     if (released) return;
@@ -121,40 +114,53 @@ function makeSlotRelease(providerSlug: CredentialTelemetryProvider, slot: number
     perf.activeRequests = Math.max(0, perf.activeRequests - 1);
     const waiters = providerSlotWaiters.get(slotKey(providerSlug, slot));
     if (!waiters?.length) return;
-    while (perf.activeRequests < providerKeyMaxConcurrent() && waiters.length > 0) {
+    while (perf.activeRequests < maxConcurrent && waiters.length > 0) {
       const waiter = waiters.shift()!;
       if (waiter.settled) continue;
       waiter.settled = true;
       clearTimeout(waiter.timer);
+      recordProviderQueueWaitMs(Date.now() - waiter.enqueuedAt);
       perf.activeRequests += 1;
-      waiter.resolve(makeSlotRelease(providerSlug, slot));
+      waiter.resolve(makeSlotRelease(providerSlug, slot, maxConcurrent));
     }
     if (!waiters.length) providerSlotWaiters.delete(slotKey(providerSlug, slot));
   };
 }
 
+/** Lists provider slugs seen in telemetry so the admin panel can offer known names. */
+export function listKnownProviderSlugs(): string[] {
+  const slugs = new Set<string>();
+  for (const key of slotPerformance.keys()) {
+    const index = key.lastIndexOf(":");
+    if (index > 0) slugs.add(key.slice(0, index));
+  }
+  return Array.from(slugs).sort();
+}
+
 /**
- * Async provider-key lease with a hard per-key concurrency cap and a bounded wait queue.
- * Phase 1 uses in-process counters; move to Redis before multiple app replicas.
+ * Async provider-key lease with a per-key concurrency cap and bounded wait queue.
+ * The cap and wait time come from admin settings, with env values as defaults.
+ * Redis is used for shared limits across app replicas; memory is the fallback.
  */
 export async function acquireProviderSlotLease(
   providerSlug: CredentialTelemetryProvider,
   slot: number,
 ): Promise<() => void> {
   const perf = performanceFor(providerSlug, slot);
+  const capacity = await getProviderCapacityFor(String(providerSlug));
+  const max = capacity.maxConcurrentPerKey;
+  const waitMs = capacity.queueWaitMs;
+  const waitStart = Date.now();
   if (getRedisClient()) {
     const start = Date.now();
-    const waitMs = providerQueueWaitMs();
-    const max = providerKeyMaxConcurrent();
     const member = randomUUID();
-    let redisFailed = false;
     while (true) {
       const result = await redisAcquireProviderSlot(providerSlug, slot, max, member);
       if (result === null) {
-        redisFailed = true;
         break;
       }
       if (result) {
+        recordProviderQueueWaitMs(Date.now() - waitStart);
         perf.activeRequests += 1;
         let released = false;
         return () => {
@@ -169,13 +175,11 @@ export async function acquireProviderSlotLease(
       }
       await new Promise(resolve => setTimeout(resolve, 60 + Math.floor(Math.random() * 40)));
     }
-    if (!redisFailed) {
-      // unreachable, kept for clarity of the Redis path
-    }
   }
-  if (perf.activeRequests < providerKeyMaxConcurrent()) {
+  if (perf.activeRequests < max) {
+    recordProviderQueueWaitMs(Date.now() - waitStart);
     perf.activeRequests += 1;
-    return makeSlotRelease(providerSlug, slot);
+    return makeSlotRelease(providerSlug, slot, max);
   }
   const key = slotKey(providerSlug, slot);
   const waiters = providerSlotWaiters.get(key) ?? [];
@@ -185,6 +189,7 @@ export async function acquireProviderSlotLease(
       resolve,
       reject,
       settled: false,
+      enqueuedAt: waitStart,
       timer: setTimeout(() => {
         if (waiter.settled) return;
         waiter.settled = true;
@@ -192,7 +197,7 @@ export async function acquireProviderSlotLease(
         if (index >= 0) waiters.splice(index, 1);
         if (!waiters.length) providerSlotWaiters.delete(key);
         reject(new Error("Provider concurrency queue wait timed out"));
-      }, providerQueueWaitMs()),
+      }, waitMs),
     };
     waiters.push(waiter);
   });
@@ -226,6 +231,7 @@ export function recordProviderPerformance(
     totalTokens?: number;
   }
 ) {
+  recordProviderPerformanceObserved();
   const perf = performanceFor(providerSlug, slot);
 
   if (typeof data.latencyMs === "number" && data.latencyMs >= 0) {

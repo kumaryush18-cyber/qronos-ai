@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import { findPartnerByApiKey, isPartnerKeySecret, type PartnerAuth } from "./partners";
 import { partnerLimiter } from "./partnerLimiter";
 import { setPartnerRequestContext } from "./partnerContext";
+import { recordPartnerLimitRejection, recordPartnerQueueWaitMs } from "./observability";
 
 export const PARTNER_USER_HEADER = "x-partner-user-id";
 const END_USER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/;
@@ -112,7 +113,11 @@ export async function acquirePartnerRequestSlot(
   endUserId: string,
 ): Promise<PartnerAcquireResult> {
   const result = await partnerLimiter.acquire(partnerLimitConfig(auth), endUserId);
-  if (!result.ok) return result;
+  if (!result.ok) {
+    recordPartnerLimitRejection();
+    return result;
+  }
+  recordPartnerQueueWaitMs(result.waitedMs);
   setPartnerRequestContext({
     partnerId: auth.partner.id,
     partnerApiKeyId: auth.apiKey.id,

@@ -70,6 +70,7 @@ import { cached, bustCache, setCached } from "./memoryCache";
 import { QRONOS_REFERRAL_SIGNUP_TOKENS, QRONOS_REFERRAL_SIGNUP_INVITER_TOKENS, QRONOS_REFERRAL_SIGNUP_NEW_USER_TOKENS, QRONOS_REFERRAL_REWARD_NANOS, isSpecialReferralCampaignCode, normalizeReferralCode } from "../shared/referrals";
 import { getUserGeoRegistry, recordUserGeo } from "./geo";
 import { getPartnerRequestContext } from "./partnerContext";
+import { recordDbPoolEnqueue, recordDbPoolWaitMs, recordTtftMs } from "./observability";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 let _pool: mysql.Pool | null = null;
@@ -2273,6 +2274,22 @@ async function runStartupMigrationsSequentially(pool: mysql.Pool) {
 
 // Lazily create and health-check the drizzle instance so local tooling can run without a DB,
 // and so quota-exhausted or restricted clusters gracefully fall back.
+export function getDbPoolStats() {
+  const pool: any = _pool;
+  if (!pool) return { configured: false, total: 0, idle: 0, active: 0, waiting: 0 };
+  const corePool = pool.pool ?? pool;
+  const total = Number(corePool._allConnections?.length ?? 0);
+  const idle = Number(corePool._freeConnections?.length ?? 0);
+  const waiting = Number(corePool._connectionQueue?.length ?? 0);
+  return {
+    configured: true,
+    total,
+    idle,
+    active: Math.max(0, total - idle),
+    waiting,
+  };
+}
+
 export async function getDb(): Promise<ReturnType<typeof drizzle> | null> {
   const activeDbUrl = DIRECT_DATABASE_URL || process.env.CUSTOM_DATABASE_URL || process.env.DATABASE_URL;
   if (!activeDbUrl) return null;
@@ -2312,6 +2329,19 @@ export async function getDb(): Promise<ReturnType<typeof drizzle> | null> {
       };
       if (/tidbcloud\.com|aivencloud\.com/i.test(parsed.hostname)) config.ssl = { rejectUnauthorized: true };
       const pool = mysql.createPool(config as Parameters<typeof mysql.createPool>[0]);
+      const corePool: any = (pool as any).pool ?? pool;
+      if (corePool && typeof corePool.getConnection === "function" && !corePool.__qronosMetricsPatched) {
+        const originalGetConnection = corePool.getConnection.bind(corePool);
+        corePool.getConnection = function (cb: any) {
+          const started = Date.now();
+          return originalGetConnection((err: any, connection: any) => {
+            if (!err) recordDbPoolWaitMs(Date.now() - started);
+            cb(err, connection);
+          });
+        };
+        corePool.__qronosMetricsPatched = true;
+      }
+      (pool as any).on("enqueue", () => recordDbPoolEnqueue());
       (pool as any).on("error", (err: any) => {
         const msg = err?.message || String(err);
         console.warn("[Database Pool Event Error]:", msg);
@@ -7097,6 +7127,9 @@ export async function recordUsage(input: {
 
   const durationMs = input.durationMs ?? input.latencyMs ?? null;
   const ttftMs = input.ttftMs ?? null;
+  if (input.stream && input.status === "success" && typeof ttftMs === "number") {
+    recordTtftMs(ttftMs);
+  }
   const stopReason = input.stopReason ?? (outcome === "success" ? "end_turn" : "none");
 
   const partnerContext = getPartnerRequestContext();

@@ -65,6 +65,8 @@ import { OperationalControls } from "@/components/admin/controls/OperationalCont
 
 import { ManagedProviderSelector } from "@/components/admin/providers/ManagedProviderSelector";
 import { PartnerSection } from "@/components/admin/partners/PartnerSection";
+import { ProviderCapacitySection } from "@/components/admin/capacity/ProviderCapacitySection";
+import { ObservabilitySection } from "@/components/admin/metrics/ObservabilitySection";
 import { Sonnet46ProviderBalancerPanel } from "@/components/admin/providers/ProvidersSection";
 import { AdminAccessRequestsSection } from "@/components/admin/requests/AdminAccessRequestsSection";
 import { AdminSafetyAuditSection } from "@/components/admin/safety/AdminSafetyAuditSection";
@@ -101,6 +103,8 @@ export type AdminSection =
   | "qronos-cli"
   | "qronos-code"
   | "partners"
+  | "capacity"
+  | "metrics"
   | "live"
   | "live-chat";
 
@@ -502,6 +506,8 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
             "qronos-cli",
             "qronos-code",
             "partners",
+            "capacity",
+            "metrics",
             "live",
             "live-chat",
           ] as const
@@ -559,6 +565,10 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
               ? "Qronos Code"
               : item === "partners"
               ? "Partners"
+              : item === "capacity"
+              ? "Capacity"
+              : item === "metrics"
+              ? "Metrics"
               : item === "live"
               ? "Live requests"
               : item === "live-chat"
@@ -742,6 +752,8 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
         <AdminClientPanel kind="code" />
       )}
       {section === "partners" && <PartnerSection models={models} />}
+      {section === "capacity" && <ProviderCapacitySection />}
+      {section === "metrics" && <ObservabilitySection />}
       {section === "live" && (
         <div className="space-y-6">
           <LiveRequestLog />

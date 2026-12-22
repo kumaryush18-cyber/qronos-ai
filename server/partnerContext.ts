@@ -4,6 +4,7 @@ export type PartnerRequestContext = {
   partnerId?: number;
   partnerApiKeyId?: number | null;
   partnerEndUserId?: string | null;
+  partnerWalletGroup?: "payg" | "token_plan" | null;
 };
 
 const partnerRequestStorage = new AsyncLocalStorage<PartnerRequestContext>();
