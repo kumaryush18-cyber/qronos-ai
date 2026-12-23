@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { checkAccountRateLimit } from "./rateLimiters";
 import {
   findActiveApiKey,
-  ensureDailyCodingTokens,
   isDiscordVerified,
   getPlatformMaintenanceConfig,
   isUserExemptFromPlatformMaintenance,
@@ -1350,9 +1349,6 @@ export function registerAnthropicMessagesGateway(app: Express) {
       if (geo.countryCode && geo.countryCode !== "UN") {
         void recordUserGeo(key.userId, geo.countryCode, geo.countryName);
       }
-
-      // Refresh daily 10M tokens if past midnight
-      void ensureDailyCodingTokens(key.userId);
 
       const isCliSession =
         key.label === "Qronos CLI" ||

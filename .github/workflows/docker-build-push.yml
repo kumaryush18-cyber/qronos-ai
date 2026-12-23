@@ -64,11 +64,12 @@ jobs:
           GHCR_PAT: ${{ secrets.GHCR_PAT }}
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BR_QRONOS_LOOKUP_SECRET: ${{ secrets.BR_QRONOS_LOOKUP_SECRET }}
         with:
           host: ${{ secrets.AZURE_VM_HOST }}
           username: ${{ secrets.AZURE_VM_USER }}
           key: ${{ secrets.AZURE_VM_SSH_KEY }}
-          envs: GRAVITY_API_KEY,ROUTER_INITIAL_PASSWORD,GHCR_PAT,DISCORD_BOT_TOKEN,DATABASE_URL
+          envs: GRAVITY_API_KEY,ROUTER_INITIAL_PASSWORD,GHCR_PAT,DISCORD_BOT_TOKEN,DATABASE_URL,BR_QRONOS_LOOKUP_SECRET
           script: |
             set -e
             echo "🚀 Updating Qronos AI on Azure VM..."
@@ -106,6 +107,7 @@ jobs:
               echo "removed the stale CUSTOM_DATABASE_URL line"
             fi
             upsert DATABASE_URL "$DATABASE_URL"
+            upsert BR_QRONOS_LOOKUP_SECRET "$BR_QRONOS_LOOKUP_SECRET"
             upsert REDIS_URL "redis://qronos-redis:6379"
             # Proof that the value landed, without ever printing the password:
             # only the host and the database name are shown.

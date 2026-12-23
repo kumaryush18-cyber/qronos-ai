@@ -28,6 +28,7 @@ import { registerWhopPaymentGateway } from "../whopPaymentGateway";
 import { registerAdsGateway } from "../adsGateway";
 import { registerThradGateway } from "../thradGateway";
 import { registerWebToolsGateway } from "../webToolsGateway";
+import { registerBrAccountLookupRoutes } from "../brAccountLookupRoutes";
 import { startDiscordBotService } from "../discordBotService";
 import { isRequestPayloadTooLarge, requestPayloadTooLargeResponse, QRONOS_JSON_BODY_LIMIT } from "../requestPayload";
 import { partnerRequestContextMiddleware } from "../partnerContext";
@@ -235,6 +236,7 @@ async function startServer() {
   registerAdsGateway(app);
   registerThradGateway(app);
   registerWebToolsGateway(app);
+  registerBrAccountLookupRoutes(app);
   // tRPC API with rate limiting (120 req/min)
   app.use(
     "/api/trpc",

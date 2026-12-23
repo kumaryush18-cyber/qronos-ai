@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import { hashEmail } from "./adRequest";
 import {
   ensureCreditAccount,
-  ensureDailyCodingTokens,
   findActiveApiKey,
   getDb,
   getModelAvailabilitySnapshot,
@@ -54,9 +53,6 @@ async function resolveCliUser(req: Request) {
 
   const user = (await db.select().from(users).where(eq(users.id, apiKeyRecord.userId)).limit(1))[0];
   if (!user) return null;
-
-  // Refresh daily 10M tokens if past midnight
-  await ensureDailyCodingTokens(user.id);
 
   const creditAccount = await ensureCreditAccount(user.id);
   return { user, creditAccount, apiKeyRecord };

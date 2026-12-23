@@ -26,7 +26,6 @@ import { and, eq } from "drizzle-orm";
 import { apiKeys, users } from "../drizzle/schema";
 import {
   ensureCreditAccount,
-  ensureDailyCodingTokens,
   findActiveApiKey,
   getCreditProfile,
   getDb,
@@ -61,7 +60,6 @@ async function resolveUser(req: Request) {
   if (!secret) return null;
   const key = await findActiveApiKey(secret);
   if (!key) return null;
-  await ensureDailyCodingTokens(key.userId);
   const profile = await getCreditProfile(key.userId);
   return { key, profile };
 }

@@ -12,7 +12,6 @@ import {
   releaseBaiCredentialCapacityLease,
   releaseBailuWebshareProxySlot,
   findActiveApiKey,
-  ensureDailyCodingTokens,
   getCreditProfile,
   getClaudeFable5NvidiaRuntimeConfig,
   getClaudeOpus5RuntimeConfig,
@@ -5345,9 +5344,6 @@ export function registerOpenAiGateway(app: Express) {
       return errorResponse(res, requestId, 401, "The supplied Qronos AI key is missing, invalid, or revoked.", "invalid_api_key");
     }
 
-    // Refresh daily 10M tokens if past midnight
-    void ensureDailyCodingTokens(key.userId);
-
     const isCliKey = key.label === "Qronos CLI" || (key as any).keyGroup === "coding_plan";
     if (!isCliKey && !(await isDiscordVerified(key.userId))) {
       return errorResponse(
@@ -5706,9 +5702,6 @@ export function registerOpenAiGateway(app: Express) {
       if (geo.countryCode && geo.countryCode !== "UN") {
         void recordUserGeo(key.userId, geo.countryCode, geo.countryName);
       }
-
-      // Refresh daily 10M tokens if past midnight
-      void ensureDailyCodingTokens(key.userId);
 
       const isCliSession =
         key.label === "Qronos CLI" ||
