@@ -157,6 +157,11 @@ jobs:
             else
               echo "::warning::partner schema was not applied; partner endpoints stay unavailable until it is"
             fi
+            if docker compose $COMPOSE_FILES run --rm --no-deps app node scripts/ensure-partner-usage.mjs; then
+              echo "✅ partner durable usage table ready"
+            else
+              echo "::warning::partner durable usage table was not applied; partner reports may be incomplete until it is"
+            fi
             if docker compose $COMPOSE_FILES run --rm --no-deps app node scripts/ensure-particle-model.mjs; then
               echo "✅ particle-free model seed ready"
             else

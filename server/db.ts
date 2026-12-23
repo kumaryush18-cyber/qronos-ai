@@ -7101,6 +7101,10 @@ export async function recordUsage(input: {
   partnerId?: number | null;
   partnerEndUserId?: string | null;
   partnerApiKeyId?: number | null;
+  /** PAYG-priced value of this usage, even when the partner request used Token Plan. */
+  partnerPaygEquivalentNanos?: number;
+  /** Actual Token Plan tokens deducted for this request, when available. */
+  partnerTokenPlanTokensDeducted?: number;
 }) {
   const inputTokens = input.inputTokens ?? 0;
   const outputTokens = input.outputTokens ?? 0;
@@ -7144,8 +7148,9 @@ export async function recordUsage(input: {
   const partnerApiKeyId = input.partnerApiKeyId ?? partnerContext.partnerApiKeyId ?? null;
   const partnerName = partnerContext.partnerName ?? null;
   const partnerBillingKeyGroup = partnerContext.partnerBillingKeyGroup ?? null;
+  const { partnerPaygEquivalentNanos, partnerTokenPlanTokensDeducted, ...usageEventInput } = input;
   _pendingUsageEvents.push({
-    ...input,
+    ...usageEventInput,
     apiKeyId: input.apiKeyId ?? null,
     provider,
     inputTokens,
@@ -7183,6 +7188,45 @@ export async function recordUsage(input: {
   }
 
   scheduleFlushUsageBuffer();
+
+  if (partnerId) {
+    const normalizedBillingSource = (partnerContext.partnerWalletGroup
+      ?? (partnerContext.partnerBillingKeyGroup === "token_plan"
+        || partnerContext.partnerBillingKeyGroup === "coding_plan"
+        || partnerContext.partnerBillingKeyGroup === "tokens"
+        ? "token_plan"
+        : "payg"));
+    const billingSource: "payg" | "token_plan" = normalizedBillingSource === "token_plan" ? "token_plan" : "payg";
+    const rollupBase = {
+      partnerId,
+      day: day.toISOString().slice(0, 10),
+      modelId: input.modelId,
+      apiKeyId: partnerApiKeyId ?? 0,
+      billingSource,
+      requestCount: 1,
+      errorCount: input.status === "success" ? 0 : 1,
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      paygChargeNanos: billingSource === "payg" ? chargeNanos : 0,
+      paygEquivalentNanos: partnerPaygEquivalentNanos ?? (billingSource === "payg" ? chargeNanos : 0),
+    };
+    const writeRollup = (deducted: number) => {
+      void import("./partnerUsageQueue")
+        .then(module => module.queuePartnerUsageRollup({
+          ...rollupBase,
+          tokenPlanTokensDeducted: billingSource === "token_plan" ? deducted : 0,
+        }))
+        .catch(() => undefined);
+    };
+    if (billingSource === "token_plan" && input.status === "success" && partnerTokenPlanTokensDeducted === undefined) {
+      void getModelTokenMultiplier(input.modelId)
+        .then(multiplier => writeRollup(Math.ceil(totalTokens * multiplier)))
+        .catch(() => writeRollup(0));
+    } else {
+      writeRollup(partnerTokenPlanTokensDeducted ?? 0);
+    }
+  }
 
   const userName = input.userId ? await lookupUserName(input.userId) : null;
   const isReasoningFallback = Boolean(

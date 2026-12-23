@@ -2055,9 +2055,13 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         return { success: true } as const;
       }),
     partnerUsage: adminProcedure
-      .input(z.object({ partnerId: z.number().int().positive(), days: z.number().int().min(1).max(90).default(30) }))
+      .input(z.object({
+        partnerId: z.number().int().positive(),
+        days: z.number().int().min(1).max(3650).optional(),
+        range: z.enum(["7d", "30d", "90d", "all"]).optional(),
+      }))
       .query(async ({ input }) => {
-        const summary = await getPartnerUsageSummary(input.partnerId, input.days);
+        const summary = await getPartnerUsageSummary(input.partnerId, { days: input.days, range: input.range });
         if (!summary) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Partner usage is temporarily unavailable" });
         return summary;
       }),

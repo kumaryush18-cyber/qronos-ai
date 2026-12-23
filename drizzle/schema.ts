@@ -304,6 +304,44 @@ export const partnerApiKeys = mysqlTable(
 export type PartnerApiKey = typeof partnerApiKeys.$inferSelect;
 export type InsertPartnerApiKey = typeof partnerApiKeys.$inferInsert;
 
+/** Durable partner usage rollup. Kept after short-lived usage_events are pruned. */
+export const partnerUsageDaily = mysqlTable(
+  "partner_usage_daily",
+  {
+    id: bigint("id", { mode: "number" }).autoincrement().primaryKey(),
+    partnerId: int("partnerId").notNull(),
+    /** UTC calendar day, YYYY-MM-DD. */
+    day: varchar("day", { length: 10 }).notNull(),
+    modelId: varchar("modelId", { length: 128 }).notNull(),
+    /** Partner API key id, or 0 when unknown. */
+    apiKeyId: bigint("apiKeyId", { mode: "number" }).default(0).notNull(),
+    billingSource: varchar("billingSource", { length: 32 }).default("payg").notNull(),
+    requestCount: bigint("requestCount", { mode: "number" }).default(0).notNull(),
+    errorCount: bigint("errorCount", { mode: "number" }).default(0).notNull(),
+    inputTokens: bigint("inputTokens", { mode: "number" }).default(0).notNull(),
+    outputTokens: bigint("outputTokens", { mode: "number" }).default(0).notNull(),
+    totalTokens: bigint("totalTokens", { mode: "number" }).default(0).notNull(),
+    paygChargeNanos: bigint("paygChargeNanos", { mode: "number" }).default(0).notNull(),
+    tokenPlanTokensDeducted: bigint("tokenPlanTokensDeducted", { mode: "number" }).default(0).notNull(),
+    paygEquivalentNanos: bigint("paygEquivalentNanos", { mode: "number" }).default(0).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  table => [
+    uniqueIndex("partner_usage_daily_unique_idx").on(
+      table.partnerId,
+      table.day,
+      table.modelId,
+      table.apiKeyId,
+      table.billingSource,
+    ),
+    index("partner_usage_daily_partner_day_idx").on(table.partnerId, table.day),
+  ],
+);
+
+export type PartnerUsageDaily = typeof partnerUsageDaily.$inferSelect;
+export type InsertPartnerUsageDaily = typeof partnerUsageDaily.$inferInsert;
+
 export const accountControls = mysqlTable(
   "account_controls",
   {

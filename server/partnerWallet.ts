@@ -312,7 +312,7 @@ export async function settlePartnerTokenPlanCredit(input: {
   usedTokens?: number;
   model?: string;
   modelId?: string;
-}): Promise<{ balanceNanos: number; paygBalanceNanos: number; codingPlanTokens: number; chargedNanos: number } | null> {
+}): Promise<{ balanceNanos: number; paygBalanceNanos: number; codingPlanTokens: number; chargedNanos: number; tokensDeducted: number } | null> {
   const redis = getRedisClient();
   if (!redis) return null;
   const usedTokens = Math.max(0, Math.trunc(Number(input.usedTokens) || 0));
@@ -344,6 +344,7 @@ export async function settlePartnerTokenPlanCredit(input: {
       paygBalanceNanos: 0,
       codingPlanTokens: remaining,
       chargedNanos: 0,
+      tokensDeducted: Number(result[3]) || 0,
     };
   } catch (error: any) {
     console.warn("[partner-wallet] token settle failed; falling back to direct DB:", error?.message || String(error));
@@ -399,7 +400,7 @@ async function settleTokensDirectlyInDb(userId: number, requestId: string, usedT
         .where(and(eq(creditLedger.userId, userId), eq(creditLedger.referenceId, referenceId)))
         .limit(1);
       if (existing[0]) {
-        return { balanceNanos: 0, paygBalanceNanos: Number(account.paygBalanceNanos ?? 0), codingPlanTokens: currentTokens, chargedNanos: 0 };
+        return { balanceNanos: 0, paygBalanceNanos: Number(account.paygBalanceNanos ?? 0), codingPlanTokens: currentTokens, chargedNanos: 0, tokensDeducted: 0 };
       }
       const requestedDeduct = Math.max(0, Math.ceil(usedTokens * multiplier));
       const tokensDeducted = Math.min(currentTokens, requestedDeduct);
@@ -416,7 +417,7 @@ async function settleTokensDirectlyInDb(userId: number, requestId: string, usedT
         });
         await drainInviteMilestoneGrantsTx(tx, userId, tokensDeducted);
       }
-      return { balanceNanos: 0, paygBalanceNanos: Number(account.paygBalanceNanos ?? 0), codingPlanTokens: remaining, chargedNanos: 0 };
+      return { balanceNanos: 0, paygBalanceNanos: Number(account.paygBalanceNanos ?? 0), codingPlanTokens: remaining, chargedNanos: 0, tokensDeducted };
     });
   } catch (error: any) {
     console.warn("[partner-wallet] direct token settlement failed:", error?.message || String(error));
@@ -487,7 +488,7 @@ export async function settlePartnerAwareCredit(input: SettleInput) {
     if (result) return result;
     // The reservation lived in Redis, not in the DB, so never fall back to
     // settleReservedCredit here: that would refund DB credit that was never reserved.
-    return { balanceNanos: 0, paygBalanceNanos: 0, codingPlanTokens: 0, chargedNanos: 0 };
+    return { balanceNanos: 0, paygBalanceNanos: 0, codingPlanTokens: 0, chargedNanos: 0, tokensDeducted: 0 };
   }
   if (walletGroup === "token_plan") {
     const result = await settlePartnerTokenPlanCredit({
@@ -498,7 +499,7 @@ export async function settlePartnerAwareCredit(input: SettleInput) {
       modelId: input.modelId,
     });
     if (result) return result;
-    return { balanceNanos: 0, paygBalanceNanos: 0, codingPlanTokens: 0, chargedNanos: 0 };
+    return { balanceNanos: 0, paygBalanceNanos: 0, codingPlanTokens: 0, chargedNanos: 0, tokensDeducted: 0 };
   }
   return settleReservedCredit(input);
 }

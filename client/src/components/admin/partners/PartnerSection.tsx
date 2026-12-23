@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { KeyRound, Plus, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
+import { Download, KeyRound, Plus, RefreshCw, ShieldCheck, Trash2, Users } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import type { ManagedModelOverviewItem } from "../types";
+import { buildPartnerUsageCsv, downloadTextCsv, formatUsdNanos } from "./partnerUsageCsv";
 
 type PartnerView = {
   id: number;
@@ -69,6 +70,8 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
   const [keyBillingGroup, setKeyBillingGroup] = useState<"payg" | "token_plan">("payg");
   const [createdKey, setCreatedKey] = useState<{ label: string; key: string; billingKeyGroup?: string; copied?: boolean } | null>(null);
   const [createdSigningSecret, setCreatedSigningSecret] = useState<{ secret: string; copied?: boolean } | null>(null);
+  const [usageRange, setUsageRange] = useState<"7d" | "30d" | "90d" | "all">("30d");
+  const [usageSourceFilter, setUsageSourceFilter] = useState<"all" | "payg" | "token_plan">("all");
 
   useEffect(() => {
     if (selectedId === null && partners.length > 0) setSelectedId(partners[0]!.id);
@@ -99,17 +102,30 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
     { enabled: selectedId !== null, refetchInterval: 30_000 },
   );
   const usageQuery = trpc.admin.partnerUsage.useQuery(
-    { partnerId: selectedId ?? 0, days: 30 },
+    { partnerId: selectedId ?? 0, range: usageRange },
     { enabled: selectedId !== null, refetchInterval: 60_000 },
   );
   const keys = (keysQuery.data ?? []) as KeyView[];
   const usage = usageQuery.data;
+  const usageRangeLabel = usageRange === "all" ? "all time" : `last ${usageRange.replace("d", " days")}`;
+  const usageSourceLabel = (source?: string | null) => source === "token_plan" ? "Token Plan" : source === "payg" ? "PAYG" : (source || "Unknown");
+  const usageSourceFilterLabel = usageSourceFilter === "all" ? "all sources" : usageSourceLabel(usageSourceFilter);
+  const usageModelRows = !usage
+    ? []
+    : usageSourceFilter === "all"
+      ? (usage.byModel ?? [])
+      : (usage.byModelBySource ?? []).filter((row: any) => row.billingSource === usageSourceFilter);
+  const usageDailyRows = !usage
+    ? []
+    : usageSourceFilter === "all"
+      ? (usage.daily ?? [])
+      : (usage.dailyBySource ?? []).filter((row: any) => row.billingSource === usageSourceFilter);
 
   const refresh = () => {
     void utils.admin.partnerAccounts.invalidate();
     if (selectedId !== null) {
       void utils.admin.partnerApiKeys.invalidate({ partnerId: selectedId });
-      void utils.admin.partnerUsage.invalidate({ partnerId: selectedId, days: 30 });
+      void utils.admin.partnerUsage.invalidate({ partnerId: selectedId, range: usageRange });
     }
   };
 
@@ -170,6 +186,13 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
     },
     onError: (err: any) => toast.error(err.message || "Could not disable signature"),
   });
+
+  const exportUsageCsv = () => {
+    if (!usage || !selected) return;
+    const csv = buildPartnerUsageCsv({ partnerName: selected.name, rangeLabel: usageRangeLabel, usage });
+    const safeName = selected.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "partner";
+    downloadTextCsv(`${safeName}-usage-${usageRange}.csv`, csv);
+  };
 
   const copySigningSecret = async () => {
     if (!createdSigningSecret) return;
@@ -527,51 +550,272 @@ export function PartnerSection({ models }: { models: ManagedModelOverviewItem[] 
           </section>
 
           <section className="dashboard-card">
-            <p className="text-sm font-bold text-white">Partner usage — last 30 days</p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-white">Partner usage — {usageRangeLabel}</p>
+                <p className="mt-1 text-xs leading-5 text-[#9495a7]">
+                  PAYG Charged USD is real money deducted from the PAYG wallet. Token Plan tokens are shown separately, with a PAYG equivalent value for reporting only.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center rounded-lg border border-white/10 bg-black/20 p-0.5">
+                  {(["7d", "30d", "90d", "all"] as const).map(value => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setUsageRange(value)}
+                      aria-pressed={usageRange === value}
+                      className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${usageRange === value ? "bg-[#c9ff73] text-black" : "text-[#9495a7] hover:text-white"}`}
+                    >
+                      {value === "all" ? "All" : value}
+                    </button>
+                  ))}
+                </div>
+                <Button size="sm" variant="outline" onClick={exportUsageCsv} disabled={!usage} className="border-white/10 bg-white/[0.03] text-xs">
+                  <Download size={13} className="mr-1" /> Export CSV
+                </Button>
+              </div>
+            </div>
             {usage ? (
               <>
-                <div className="mt-4 grid gap-3 sm:grid-cols-4">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <Badge className={usage.durable ? "border-0 bg-emerald-500/15 text-emerald-300" : "border-0 bg-amber-500/15 text-amber-300"}>
+                    {usage.durable ? "Durable usage report" : "Recent events only"}
+                  </Badge>
+                  {!usage.durable && (
+                    <span className="text-[11px] text-amber-200/80">Durable usage table is not ready yet; showing recent events.</span>
+                  )}
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   <div className="rounded-xl border border-white/8 bg-black/20 p-3">
                     <p className="text-[10px] uppercase tracking-wide text-[#858697]">Requests</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-white">{usage.totals.requests.toLocaleString()}</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-white">{Number(usage.totals.requests).toLocaleString()}</p>
                   </div>
                   <div className="rounded-xl border border-white/8 bg-black/20 p-3">
-                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">Tokens</p>
+                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">Total tokens — all sources</p>
                     <p className="mt-1 font-mono text-lg font-bold text-white">{Number(usage.totals.totalTokens).toLocaleString()}</p>
+                    <p className="mt-0.5 text-[10px] text-[#858697]">PAYG + Token Plan combined · Input {Number(usage.totals.inputTokens ?? 0).toLocaleString()} · Output {Number(usage.totals.outputTokens ?? 0).toLocaleString()}</p>
                   </div>
                   <div className="rounded-xl border border-white/8 bg-black/20 p-3">
-                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">Charge (USD)</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-white">${(Number(usage.totals.chargeNanos) / 1e9).toFixed(4)}</p>
+                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">PAYG charged (USD)</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-[#d9ff9e]">{formatUsdNanos(usage.totals.paygChargeNanos)}</p>
+                    <p className="mt-0.5 text-[10px] text-[#858697]">Actual PAYG wallet debit</p>
+                  </div>
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">Token Plan tokens used</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-white">{Number(usage.totals.tokenPlanTokensUsed ?? 0).toLocaleString()}</p>
+                    <p className="mt-0.5 text-[10px] text-[#858697]">Actual tokens deducted</p>
+                  </div>
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">PAYG equivalent (USD)</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-[#c4c5d3]">{formatUsdNanos(usage.totals.paygEquivalentNanos)}</p>
+                    <p className="mt-0.5 text-[10px] text-[#858697]">Informational value only</p>
                   </div>
                   <div className="rounded-xl border border-white/8 bg-black/20 p-3">
                     <p className="text-[10px] uppercase tracking-wide text-[#858697]">Provider errors</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-white">{usage.totals.errors.toLocaleString()}</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-white">{Number(usage.totals.errors).toLocaleString()}</p>
                   </div>
                 </div>
-                <div className="mt-4 overflow-x-auto rounded-xl border border-white/8">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
-                      <tr>
-                        <th className="px-3 py-2">End user</th>
-                        <th className="px-3 py-2">Requests</th>
-                        <th className="px-3 py-2">Tokens</th>
-                        <th className="px-3 py-2">Charge</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {usage.topUsers.map((user: any) => (
-                        <tr key={user.endUserId} className="border-t border-white/5">
-                          <td className="px-3 py-2 font-mono text-[11px] text-white">{user.endUserId}</td>
-                          <td className="px-3 py-2 text-[#c4c5d3]">{Number(user.requests).toLocaleString()}</td>
-                          <td className="px-3 py-2 text-[#c4c5d3]">{Number(user.totalTokens).toLocaleString()}</td>
-                          <td className="px-3 py-2 text-[#c4c5d3]">${(Number(user.chargeNanos) / 1e9).toFixed(4)}</td>
-                        </tr>
-                      ))}
-                      {usage.topUsers.length === 0 && (
-                        <tr><td colSpan={4} className="px-3 py-6 text-center text-[#858697]">No partner requests recorded yet.</td></tr>
-                      )}
-                    </tbody>
-                  </table>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">Partner PAYG wallet balance</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-[#d9ff9e]">{formatUsdNanos(usage.wallet?.paygBalanceNanos ?? 0)}</p>
+                  </div>
+                  <div className="rounded-xl border border-white/8 bg-black/20 p-3">
+                    <p className="text-[10px] uppercase tracking-wide text-[#858697]">Partner Token Plan balance</p>
+                    <p className="mt-1 font-mono text-lg font-bold text-white">{Number(usage.wallet?.codingPlanTokens ?? 0).toLocaleString()} tokens</p>
+                  </div>
+                </div>
+
+                <div className="mt-6 space-y-4">
+                  <div>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-white">By model — {usageSourceFilterLabel}</p>
+                      <div className="flex items-center rounded-lg border border-white/10 bg-black/20 p-0.5">
+                        {(["all", "payg", "token_plan"] as const).map(value => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => setUsageSourceFilter(value)}
+                            aria-pressed={usageSourceFilter === value}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${usageSourceFilter === value ? "bg-[#c9ff73] text-black" : "text-[#9495a7] hover:text-white"}`}
+                          >
+                            {value === "all" ? "All sources" : usageSourceLabel(value)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto rounded-xl border border-white/8">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
+                          <tr>
+                            <th className="px-3 py-2">Model</th>
+                            <th className="px-3 py-2">Requests</th>
+                            <th className="px-3 py-2">Tokens</th>
+                            <th className="px-3 py-2">PAYG USD</th>
+                            <th className="px-3 py-2">Token Plan tokens</th>
+                            <th className="px-3 py-2">PAYG equivalent</th>
+                            <th className="px-3 py-2">Errors</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {usageModelRows.map((row: any) => (
+                            <tr key={row.modelId} className="border-t border-white/5">
+                              <td className="px-3 py-2 font-mono text-[11px] text-white">{row.modelId}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.requests).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.totalTokens).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygChargeNanos)}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.tokenPlanTokensUsed ?? 0).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygEquivalentNanos)}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.errors ?? 0).toLocaleString()}</td>
+                            </tr>
+                          ))}
+                          {usageModelRows.length === 0 && (
+                            <tr><td colSpan={7} className="px-3 py-6 text-center text-[#858697]">No {usageSourceFilterLabel} model usage recorded for this range.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 xl:grid-cols-2">
+                    <div>
+                      <p className="mb-2 text-xs font-semibold text-white">By billing source</p>
+                      <div className="overflow-x-auto rounded-xl border border-white/8">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
+                            <tr>
+                              <th className="px-3 py-2">Source</th>
+                              <th className="px-3 py-2">Requests</th>
+                              <th className="px-3 py-2">Tokens</th>
+                              <th className="px-3 py-2">PAYG USD</th>
+                              <th className="px-3 py-2">Token Plan tokens</th>
+                              <th className="px-3 py-2">PAYG equivalent</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(usage.byBillingSource ?? []).map((row: any) => (
+                              <tr key={row.billingSource} className="border-t border-white/5">
+                                <td className="px-3 py-2"><Badge className="border-0 bg-white/8 text-[#d7d8e4]">{usageSourceLabel(row.billingSource)}</Badge></td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.requests).toLocaleString()}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.totalTokens).toLocaleString()}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygChargeNanos)}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.tokenPlanTokensUsed ?? 0).toLocaleString()}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygEquivalentNanos)}</td>
+                              </tr>
+                            ))}
+                            {(usage.byBillingSource ?? []).length === 0 && (
+                              <tr><td colSpan={6} className="px-3 py-6 text-center text-[#858697]">No billing source data yet.</td></tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="mb-2 text-xs font-semibold text-white">By partner API key</p>
+                      <div className="overflow-x-auto rounded-xl border border-white/8">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
+                            <tr>
+                              <th className="px-3 py-2">Key</th>
+                              <th className="px-3 py-2">Source</th>
+                              <th className="px-3 py-2">Requests</th>
+                              <th className="px-3 py-2">Tokens</th>
+                              <th className="px-3 py-2">PAYG USD</th>
+                              <th className="px-3 py-2">Token Plan tokens</th>
+                              <th className="px-3 py-2">PAYG equivalent</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(usage.byKey ?? []).map((row: any) => (
+                              <tr key={`${row.apiKeyId}-${row.billingSource}`} className="border-t border-white/5">
+                                <td className="px-3 py-2">
+                                  <p className="text-[11px] text-white">{row.label}</p>
+                                  {row.keyPrefix && <p className="font-mono text-[10px] text-[#858697]">{row.keyPrefix}</p>}
+                                </td>
+                                <td className="px-3 py-2"><Badge className="border-0 bg-white/8 text-[#d7d8e4]">{usageSourceLabel(row.billingSource)}</Badge></td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.requests).toLocaleString()}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.totalTokens).toLocaleString()}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygChargeNanos)}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.tokenPlanTokensUsed ?? 0).toLocaleString()}</td>
+                                <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygEquivalentNanos)}</td>
+                              </tr>
+                            ))}
+                            {(usage.byKey ?? []).length === 0 && (
+                              <tr><td colSpan={7} className="px-3 py-6 text-center text-[#858697]">No API key usage yet.</td></tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-white">Top end users</p>
+                    <div className="overflow-x-auto rounded-xl border border-white/8">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
+                          <tr>
+                            <th className="px-3 py-2">End user</th>
+                            <th className="px-3 py-2">Requests</th>
+                            <th className="px-3 py-2">Tokens</th>
+                            <th className="px-3 py-2">PAYG USD</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(usage.topUsers ?? []).map((user: any) => (
+                            <tr key={user.endUserId} className="border-t border-white/5">
+                              <td className="px-3 py-2 font-mono text-[11px] text-white">{user.endUserId}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(user.requests).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(user.totalTokens).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(user.paygChargeNanos ?? user.chargeNanos)}</td>
+                            </tr>
+                          ))}
+                          {(usage.topUsers ?? []).length === 0 && (
+                            <tr><td colSpan={4} className="px-3 py-6 text-center text-[#858697]">No partner requests recorded yet.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-white">Daily usage — {usageSourceFilterLabel}</p>
+                    <div className="overflow-x-auto rounded-xl border border-white/8">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wide text-[#858697]">
+                          <tr>
+                            <th className="px-3 py-2">Day (UTC)</th>
+                            <th className="px-3 py-2">Requests</th>
+                            <th className="px-3 py-2">Tokens</th>
+                            <th className="px-3 py-2">PAYG USD</th>
+                            <th className="px-3 py-2">Token Plan tokens</th>
+                            <th className="px-3 py-2">PAYG equivalent</th>
+                            <th className="px-3 py-2">Errors</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {usageDailyRows.map((row: any) => (
+                            <tr key={row.day} className="border-t border-white/5">
+                              <td className="px-3 py-2 font-mono text-[11px] text-white">{row.day}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.requests).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.totalTokens).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygChargeNanos)}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.tokenPlanTokensUsed ?? 0).toLocaleString()}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{formatUsdNanos(row.paygEquivalentNanos)}</td>
+                              <td className="px-3 py-2 text-[#c4c5d3]">{Number(row.errors ?? 0).toLocaleString()}</td>
+                            </tr>
+                          ))}
+                          {usageDailyRows.length === 0 && (
+                            <tr><td colSpan={7} className="px-3 py-6 text-center text-[#858697]">No {usageSourceFilterLabel} daily usage recorded for this range.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 </div>
               </>
             ) : (
