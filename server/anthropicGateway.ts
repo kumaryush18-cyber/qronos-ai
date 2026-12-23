@@ -29,6 +29,7 @@ import {
   recordSafetyAudit,
 } from "./db";
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
+import { latestUserMessageText, recordAdUserContext } from "./adUserContext";
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
 import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
 import { setPartnerRequestContext } from "./partnerContext";
@@ -1402,6 +1403,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
     const translatedMessages = input.messages ?? [];
     const firstUserMsg = Array.isArray(translatedMessages) ? translatedMessages.find(m => m?.role === "user")?.content : undefined;
     const firstUserText = typeof firstUserMsg === "string" ? firstUserMsg : Array.isArray(firstUserMsg) ? ((firstUserMsg as any[]).find((p: any) => p?.type === "text")?.text || "") : "";
+    const latestAdUserText = latestUserMessageText(translatedMessages) || firstUserText;
     const sessionLang = detectMessageLanguage(firstUserText);
 
     // Pre-flight Safety & Identity Interception (Equal protection on /v1/messages)
@@ -1789,6 +1791,12 @@ export function registerAnthropicMessagesGateway(app: Express) {
           rawErrorMessage: reasoningDiagnosticTag ?? compactDiagnosticTag,
           reasoningReturned: isReasoningOnly,
         });
+        if (!partnerAuth && latestAdUserText.trim() && outputText.trim()) {
+          void recordAdUserContext(key.userId, {
+            userMessage: latestAdUserText,
+            assistantMessage: outputText,
+          }).catch(() => undefined);
+        }
 
         console.log(`[Token Usage Audit] Non-stream Request ${requestId} (${model}): EstimatedInput=${estimatedInputTokens}, UpstreamPrompt=${promptReported ?? "none"}, FinalInput=${tokens.inputTokens}, FinalOutput=${tokens.outputTokens}, Cached=${cachedReported}`);
         if (isCacheDebugEnabled()) {
@@ -2170,6 +2178,12 @@ export function registerAnthropicMessagesGateway(app: Express) {
         rawErrorMessage: clientDisconnected ? "[CLIENT_DISCONNECT] Caller closed socket before stream completion" : (failed ? (failedMessage ?? "The selected provider stream was cancelled.") : (streamReasoningTag ?? streamCompactTag)),
         reasoningReturned: isStreamReasoningPromoted,
       });
+      if (!partnerAuth && !failed && !clientDisconnected && latestAdUserText.trim() && streamedOutputText.trim()) {
+        void recordAdUserContext(key.userId, {
+          userMessage: latestAdUserText,
+          assistantMessage: streamedOutputText,
+        }).catch(() => undefined);
+      }
       if (isCacheDebugEnabled()) {
         const cached = Number((usage as any).cached_tokens ?? (usage as any).prompt_tokens_details?.cached_tokens ?? (usage as any).cache_read_input_tokens ?? 0);
         recordCacheDebugEvent({

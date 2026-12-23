@@ -82,6 +82,7 @@ import {
   getReferralOverview,
 } from "./db";
 import { resolveClientTag } from "./clientTag"; // qronos_change - editor vs CLI tagging
+import { latestUserMessageText, recordAdUserContext } from "./adUserContext";
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
 import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
 import { setPartnerRequestContext } from "./partnerContext";
@@ -5880,6 +5881,7 @@ export function registerOpenAiGateway(app: Express) {
     const rawBodyString = typeof (req as any).rawBody === "object" && (req as any).rawBody ? (req as any).rawBody.toString("utf-8") : JSON.stringify(input);
     const firstUserMsg = Array.isArray(input.messages) ? input.messages.find(m => m?.role === "user")?.content : undefined;
     const firstUserText = typeof firstUserMsg === "string" ? firstUserMsg : Array.isArray(firstUserMsg) ? (firstUserMsg.find(p => p?.type === "text")?.text || "") : "";
+    const latestAdUserText = latestUserMessageText(input.messages) || firstUserText;
     const sessionId = generateSessionId(key.userId, firstUserText);
 
     const providerContext: ProviderRequestContext = {
@@ -6058,6 +6060,15 @@ export function registerOpenAiGateway(app: Express) {
         rawErrorMessage: compactDiagnosticTag || reasoningDiagnosticTag,
         reasoningReturned: isReasoningOnly,
       });
+      if (!partnerAuth && latestAdUserText.trim()) {
+        const adAssistantText = fallbackText || content || "";
+        if (adAssistantText.trim()) {
+          void recordAdUserContext(key.userId, {
+            userMessage: latestAdUserText,
+            assistantMessage: adAssistantText,
+          }).catch(() => undefined);
+        }
+      }
       if (isCacheDebugEnabled()) {
         const usageReported = usageFrom(payload);
         const cached = Number((usageReported as any).cached_tokens ?? (usageReported as any).prompt_tokens_details?.cached_tokens ?? (usageReported as any).cache_read_input_tokens ?? 0);
@@ -6457,6 +6468,15 @@ export function registerOpenAiGateway(app: Express) {
         rawErrorMessage: clientDisconnected ? "[CLIENT_DISCONNECT] Caller closed socket before stream completion" : (streamFailed ? (streamFailedMessage ?? "The selected provider stream was cancelled.") : (streamCompactTag || streamReasoningTag)),
         reasoningReturned: isStreamReasoningPromoted,
       });
+      if (!partnerAuth && !streamFailed && !clientDisconnected && latestAdUserText.trim()) {
+        const adAssistantText = streamedOutputText || streamedContentText || streamedReasoningText;
+        if (adAssistantText.trim()) {
+          void recordAdUserContext(key.userId, {
+            userMessage: latestAdUserText,
+            assistantMessage: adAssistantText,
+          }).catch(() => undefined);
+        }
+      }
       if (isCacheDebugEnabled()) {
         const cached = Number((finalUsage as any).cached_tokens ?? (finalUsage as any).prompt_tokens_details?.cached_tokens ?? (finalUsage as any).cache_read_input_tokens ?? 0);
         recordCacheDebugEvent({

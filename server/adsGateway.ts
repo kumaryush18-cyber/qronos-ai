@@ -4,6 +4,8 @@ import { fetchGravityAdResult } from "./gravityAds";
 import { fetchThradBid } from "./thradGateway";
 import { logAdMiss, adMissLine } from "./adsDiagnostics";
 import { recordImpression } from "./adImpressions";
+import { getAdUserContext } from "./adUserContext";
+import { sdk } from "./_core/sdk";
 import {
   AD_MESSAGES_HEADER,
   AD_USER_HASH_HEADER,
@@ -215,8 +217,21 @@ export function registerAdsGateway(app: Express) {
       const { messages: bodyMessages = [], placement = "below_response", placement_id, surface: bodySurface } = req.body || {};
       const rawSession = req.headers["x-session-id"];
 
+      let messages = sanitizeMessages(bodyMessages);
+      let sessionUserId: number | null = null;
+      if (messages.length === 0) {
+        const user = await sdk.authenticateRequest(req).catch(() => null);
+        sessionUserId = typeof user?.id === "number" ? user.id : null;
+        if (sessionUserId) {
+          const context = await getAdUserContext(sessionUserId).catch(() => null);
+          if (context?.messages.length) {
+            messages = sanitizeMessages(context.messages);
+          }
+        }
+      }
+
       const gravityResult = await fetchGravityAdResult(
-        sanitizeMessages(bodyMessages),
+        messages,
         clientIp,
         undefined,
         placement === "inline_response" ? "inline" : "banner",
@@ -224,7 +239,7 @@ export function registerAdsGateway(app: Express) {
           surface: bodySurface === "cli" ? "cli" : "web",
           headers: req.headers as Record<string, unknown>,
           emailHash: emailHashOf(req.headers[AD_USER_HASH_HEADER]),
-          userId: userIdFrom(req.headers["x-ad-user-id"]),
+          userId: sessionUserId ? `u${sessionUserId}` : userIdFrom(req.headers["x-ad-user-id"]),
           consent: consentFrom(req.headers["x-ad-consent"]),
           // A placement id from the body is honoured only when it is a real slug;
           // the old placeholder "main" is what every page used to send, and the
@@ -251,6 +266,7 @@ export function registerAdsGateway(app: Express) {
                 upstream: String(gravityResult.upstream),
                 thrad: process.env.THRAD_API_KEY ? "on" : "off",
                 surface: bodySurface === "cli" ? "cli" : "web",
+                msgs: String(messages.length),
               },
             }),
           );
