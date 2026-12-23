@@ -43,6 +43,7 @@ import {
   modelScopedGuidance,
   modelScopedGuidanceAnchor,
   publicProviderErrorMessage,
+  publicProviderErrorInfo,
   publicProviderFailureStatus,
   sanitizeModelResponsePayload,
   qronosRequestIpHash,
@@ -1614,7 +1615,8 @@ export function registerAnthropicMessagesGateway(app: Express) {
         });
         return respondError(res, requestId, (error as any).statusCode || 400, "invalid_request_error", (error as Error).message);
       }
-      const message = publicProviderErrorMessage();
+      const errorInfo = publicProviderErrorInfo(model, error);
+      const message = errorInfo.message;
       const rawError = providerContext.rawErrorMessage || (error instanceof Error ? error.message : "Anthropic Messages provider request did not complete");
       await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Anthropic Messages provider request did not complete" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
@@ -1670,12 +1672,14 @@ export function registerAnthropicMessagesGateway(app: Express) {
       }
 
       if (!upstream.ok) {
-        const message = publicProviderErrorMessage(upstream.status);
+        const errorInfo = publicProviderErrorInfo(model);
+        const isParticle = model === "particle-free";
+        const message = isParticle ? errorInfo.message : publicProviderErrorMessage(upstream.status);
         const rawError = providerContext.rawErrorMessage
           || (payload?.error?.message ? `[${providerContext.providerLabel || 'Upstream'} HTTP ${upstream.status}] ${payload.error.message}` : `[${providerContext.providerLabel || 'Upstream'}] HTTP ${upstream.status} returned by upstream provider`);
         await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Anthropic Messages provider returned an error" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
-        const status = publicProviderFailureStatus(upstream.status);
+        const status = isParticle ? 503 : publicProviderFailureStatus(upstream.status);
         return respondError(res, requestId, status, "api_error", message);
       }
     }
@@ -1685,7 +1689,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
       clearTimeout(timeout);
       const payload = await upstream.json().catch(() => null);
       if (!payload || ((model === "claude-opus-5" || model === "claude-opus-5.5" || model === "claude-fable-5.1" || model === "gpt-6-astra") && isClaudeOpus5ZeroOutputFailure(payload))) {
-        const message = publicProviderErrorMessage();
+        const message = publicProviderErrorInfo(model).message;
         const rawError = providerContext.rawErrorMessage || `[${providerContext.providerLabel || 'Upstream'}] Empty or zero-output response returned by provider.`;
         await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages provider returned an invalid response" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
@@ -1815,7 +1819,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
         }
         return res.status(200).json(response);
       } catch (error) {
-        const message = publicProviderErrorMessage();
+        const message = publicProviderErrorInfo(model, error).message;
         const rawError = `[Translation Error] ${error instanceof Error ? error.message : "Anthropic Messages response translation failed"}`;
         await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, keyGroup, releaseReason: "Anthropic Messages response translation failed" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: model, source: "api", client, stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
@@ -2016,7 +2020,7 @@ export function registerAnthropicMessagesGateway(app: Express) {
           try { event = JSON.parse(serialized); } catch { continue; }
           if (event.error) {
             failed = true;
-            writeSse(res, "error", { type: "error", error: { type: "api_error", message: publicProviderErrorMessage() } });
+            writeSse(res, "error", { type: "error", error: { type: "api_error", message: publicProviderErrorInfo(model).message } });
             finish();
             continue;
           }
@@ -2083,16 +2087,17 @@ export function registerAnthropicMessagesGateway(app: Express) {
       finish();
       req.off("close", onClientClose);
       res.off("close", onClientClose);
-    } catch {
+    } catch (streamError) {
       failed = true;
-      failedMessage = "The selected provider stream did not complete.";
+      const errorInfo = publicProviderErrorInfo(model, streamError);
+      failedMessage = model === "particle-free" ? errorInfo.message : "The selected provider stream did not complete.";
       // Preserve a valid Anthropic SSE terminal sequence when the upstream
       // connection ends unexpectedly after response headers were sent. Without
       // this, Claude Code sees only an EOF and retries with a non-streaming
       // request, which can surface a second misleading neutral 400.
       if (!res.writableEnded && !res.destroyed) {
         try {
-          writeSse(res, "error", { type: "error", error: { type: "api_error", message: publicProviderErrorMessage() } });
+          writeSse(res, "error", { type: "error", error: { type: "api_error", message: errorInfo.message } });
           finish("end_turn");
         } catch {
           // The caller may have disconnected while the upstream was failing.

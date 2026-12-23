@@ -5,9 +5,11 @@ export const CLUSTER_PROTOCOL_PROVIDER_SLUG = "cluster-protocol" as const;
 export const TOKENHARBOR_PROVIDER_SLUG = "tokenharbor" as const;
 export const CLAUDE_OPUS5_PROVIDER_SLUG = "claude-opus5" as const;
 export const GPT6_ASTRA_PROVIDER_SLUG = "gpt6-astra" as const;
+export const PARTICLE_PROVIDER_SLUG = "particle" as const;
 export const TOKENROUTER_PROVIDER_SLUG = "tokenrouter" as const;
 
 export type QronosProviderSlug =
+  | typeof PARTICLE_PROVIDER_SLUG
   | typeof FXQIDIAN_PROVIDER_SLUG
   | typeof CLUSTER_PROTOCOL_PROVIDER_SLUG
   | typeof TOKENHARBOR_PROVIDER_SLUG
@@ -248,6 +250,21 @@ export const QRONOS_MODEL_CATALOGUE: readonly QronosModelDefinition[] = [
     outputUsdPerMillion: 0.35,
     pricingSource: "Inception Labs Mercury 3 published pricing",
     pricingUrl: "https://www.inceptionlabs.ai",
+    isFree: true,
+  },
+  {
+    id: "particle-free",
+    displayName: "Particle 1",
+    description: "Particle 1 is a free coding and reasoning model routed through Agentastic. Free for all Qronos AI users while Particle 1 is unlimited.",
+    providerSlug: PARTICLE_PROVIDER_SLUG,
+    providerName: "Particle",
+    capabilities: ["reasoning", "coding", "streaming"],
+    inputUsdPerMillion: 0,
+    outputUsdPerMillion: 0,
+    pricingSource: "Particle 1 free route via Agentastic",
+    pricingUrl: "https://www.agentastic.com/pricing",
+    upstreamModelId: "agentastic:particle",
+    upstreamHandler: "particle-free",
     isFree: true,
   },
 ];

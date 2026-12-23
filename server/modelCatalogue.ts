@@ -5,6 +5,7 @@ import {
   TOKENHARBOR_PROVIDER_SLUG,
   CLAUDE_OPUS5_PROVIDER_SLUG,
   GPT6_ASTRA_PROVIDER_SLUG,
+  PARTICLE_PROVIDER_SLUG,
   TOKENROUTER_PROVIDER_SLUG,
   QRONOS_MODEL_CATALOGUE,
   type QronosProviderSlug,
@@ -17,6 +18,7 @@ export {
   TOKENHARBOR_PROVIDER_SLUG,
   CLAUDE_OPUS5_PROVIDER_SLUG,
   GPT6_ASTRA_PROVIDER_SLUG,
+  PARTICLE_PROVIDER_SLUG,
   TOKENROUTER_PROVIDER_SLUG,
   QRONOS_MODEL_CATALOGUE,
   type QronosProviderSlug,
@@ -99,6 +101,7 @@ export function syncModelFromDatabaseRecord(record: {
     upstreamModelId: existingDef?.upstreamModelId ?? (record.modelId === "deepseek-v4-pro" ? "deepseek-v4.1-flash:free" : record.modelId),
     upstreamHandler: existingDef?.upstreamHandler ?? (record.modelId === "deepseek-v4-pro" ? "deepseek-v4-pro" : undefined),
     isPremium: existingDef?.isPremium,
+    isFree: existingDef?.isFree,
     identityWatchTerms: existingDef?.identityWatchTerms,
   };
 
@@ -210,6 +213,20 @@ export function normalizeModelIdentifier(raw: string | unknown): string {
   // Qwen aliases
   if (dashed === "qwen" || dashed === "qwen-3.8-max" || dashed === "qwen3.8-max") {
     if (modelById.has("qwen3.8-max")) return "qwen3.8-max";
+  }
+
+  // Particle 1 free route aliases
+  if (
+    dashed === "particle-free" ||
+    dashed === "particle" ||
+    dashed === "particle-1" ||
+    dashed === "particle1" ||
+    dashed === "particle 1" ||
+    dashed === "particle-ai/particle-1" ||
+    dashed === "agentastic:particle" ||
+    dashed === "agentastic:code-free"
+  ) {
+    if (modelById.has("particle-free")) return "particle-free";
   }
 
   return trimmed;

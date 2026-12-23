@@ -28,6 +28,7 @@ const PROVIDER_PRESENTATION: Record<string, { mark: string; tone: CatalogueModel
   Qwen: { mark: "Q", tone: "lime" },
   "Moonshot AI": { mark: "K", tone: "amber" },
   Inception: { mark: "M", tone: "coral" },
+  Particle: { mark: "P1", tone: "cyan" },
 };
 
 const EYEBROW_BY_ID: Record<string, string> = {
@@ -47,6 +48,7 @@ const EYEBROW_BY_ID: Record<string, string> = {
   "claude-fable-5.1": "Advanced reasoning",
   "kimi-k3": "Moonshot flagship",
   "mercury-3": "Inception diffusion reasoning",
+  "particle-free": "Particle 1 free coding",
 };
 
 const CAPABILITY_LABELS: Record<string, string> = {

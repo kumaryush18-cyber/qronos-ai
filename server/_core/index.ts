@@ -34,6 +34,7 @@ import { partnerRequestContextMiddleware } from "../partnerContext";
 import { partnerKeyDetectionMiddleware } from "../partnerGateway";
 import { closeRedisClient, getRedisStatus } from "../redisSharedState";
 import { startPartnerWalletWorker } from "../partnerWallet";
+import { startParticleTokenWorker } from "../particleAuth";
 import { inferenceMetricsMiddleware, renderPrometheusMetrics } from "../observability";
 import {
   globalIpRateLimit,
@@ -280,6 +281,7 @@ async function startServer() {
   server.listen(port, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${port}/`);
     startPartnerWalletWorker();
+    startParticleTokenWorker();
   });
 
   const shutdown = () => {

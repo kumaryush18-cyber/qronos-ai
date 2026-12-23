@@ -4858,7 +4858,7 @@ export type ManagedProviderFailureLogInput = {
   sourceLabel: string;
   credentialSlot?: number;
   httpStatus?: number;
-  failureKind: "http" | "timeout" | "network" | "stream" | "empty_output";
+  failureKind: "http" | "timeout" | "network" | "stream" | "empty_output" | "token_refresh";
   retryable: boolean;
   callerMessage?: string;
 };
@@ -4990,6 +4990,10 @@ export async function getRecentGpt6AstraFailureLogs(limit = 100) {
 
 export async function getRecentKimiK3FailureLogs(limit = 100) {
   return getRecentManagedProviderFailureLogs("kimi-k3", limit);
+}
+
+export async function getRecentParticleFailureLogs(limit = 100) {
+  return getRecentManagedProviderFailureLogs("particle-free", limit);
 }
 
 export const MANAGED_PROVIDER_FAILURE_LOG_RETENTION_MS = 28 * 60 * 60 * 1_000;
@@ -7499,6 +7503,7 @@ export async function ensureCatalogue() {
       for (const model of CATALOGUE_DEFINITIONS) {
         const existing = existingModelIdMap.get(model.id);
         if (!existing) {
+          const freeAllAccess = model.id === "particle-free";
           await db.insert(modelConfigs).values({
             modelId: model.id,
             displayName: model.displayName,
@@ -7506,6 +7511,7 @@ export async function ensureCatalogue() {
             capabilities: [...model.capabilities],
             providerSlug: model.providerSlug,
             enabled: true,
+            ...(freeAllAccess ? { minTier: "free", isPayg: true, isBundle: true, isTokenPlan: true } : {}),
           }).catch(() => undefined);
         } else if (existing.displayName !== model.displayName || existing.description !== model.description) {
           await db.update(modelConfigs)

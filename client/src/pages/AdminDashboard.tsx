@@ -66,6 +66,7 @@ import { OperationalControls } from "@/components/admin/controls/OperationalCont
 import { ManagedProviderSelector } from "@/components/admin/providers/ManagedProviderSelector";
 import { PartnerSection } from "@/components/admin/partners/PartnerSection";
 import { ProviderCapacitySection } from "@/components/admin/capacity/ProviderCapacitySection";
+import { ParticleSection } from "@/components/admin/particle/ParticleSection";
 import { ObservabilitySection } from "@/components/admin/metrics/ObservabilitySection";
 import { Sonnet46ProviderBalancerPanel } from "@/components/admin/providers/ProvidersSection";
 import { AdminAccessRequestsSection } from "@/components/admin/requests/AdminAccessRequestsSection";
@@ -104,6 +105,7 @@ export type AdminSection =
   | "qronos-code"
   | "partners"
   | "capacity"
+  | "particle"
   | "metrics"
   | "live"
   | "live-chat";
@@ -507,6 +509,7 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
             "qronos-code",
             "partners",
             "capacity",
+            "particle",
             "metrics",
             "live",
             "live-chat",
@@ -567,6 +570,8 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
               ? "Partners"
               : item === "capacity"
               ? "Capacity"
+              : item === "particle"
+              ? "Particle"
               : item === "metrics"
               ? "Metrics"
               : item === "live"
@@ -753,6 +758,7 @@ export default function AdminDashboard({ initialSection }: { initialSection?: Ad
       )}
       {section === "partners" && <PartnerSection models={models} />}
       {section === "capacity" && <ProviderCapacitySection />}
+      {section === "particle" && <ParticleSection />}
       {section === "metrics" && <ObservabilitySection />}
       {section === "live" && (
         <div className="space-y-6">

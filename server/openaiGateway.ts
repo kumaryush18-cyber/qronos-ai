@@ -130,6 +130,7 @@ import {
   CLAUDE_OPUS5_PROVIDER_SLUG,
   CLUSTER_PROTOCOL_PROVIDER_SLUG,
   FXQIDIAN_PROVIDER_SLUG,
+  PARTICLE_PROVIDER_SLUG,
   getQronosModel,
   getQronosProviderSlug,
   getQronosUpstreamModelId,
@@ -148,6 +149,8 @@ import {
 } from "./universalModelProviders";
 import { checkStructuralJailbreak, evaluateJailbreakShieldAsync } from "./nemoGuard";
 import { sdk } from "./_core/sdk";
+import { forwardParticleRequest } from "./particleProvider";
+import { PARTICLE_OVERLOADED_CODE, PARTICLE_OVERLOADED_MESSAGE, ParticleProviderError } from "./particleErrors";
 
 export let QRONOS_CATALOGUE = getDynamicModelCatalogue().map(model => ({
   id: model.id,
@@ -4008,6 +4011,9 @@ export async function forwardProviderRequest(rawModel: QronosModelId, rawInput: 
     }
   }
   const modelDef = getQronosModel(model);
+  if (model === "particle-free" || modelDef?.providerSlug === PARTICLE_PROVIDER_SLUG) {
+    return forwardParticleRequest(effectiveInput, signal, context);
+  }
   if (model === "claude-opus-5") {
     return forwardDedicatedClaudeOpus5Request(effectiveInput, signal, context);
   }
@@ -4082,6 +4088,18 @@ export function upstreamError(payload: unknown, status?: number) {
 /** Detailed upstream diagnostics are stored for administrators; callers receive a neutral envelope. */
 export function publicProviderErrorMessage(_status?: number) {
   return PUBLIC_PROVIDER_ERROR_MESSAGE;
+}
+
+/** Returns the public error envelope for a model failure, using Particle's fixed overloaded message. */
+export function publicProviderErrorInfo(model: string | undefined, error?: unknown): { status: number; message: string; code: string } {
+  const isParticle =
+    model === "particle-free" ||
+    error instanceof ParticleProviderError ||
+    (error as { name?: unknown } | null | undefined)?.name === "ParticleProviderError";
+  if (isParticle) {
+    return { status: 503, message: PARTICLE_OVERLOADED_MESSAGE, code: PARTICLE_OVERLOADED_CODE };
+  }
+  return { status: 503, message: PUBLIC_PROVIDER_ERROR_MESSAGE, code: "provider_unavailable" };
 }
 
 /** Dedicated-provider raw bodies are never returned to callers; redacted diagnostics remain in administrator failure history. */
@@ -4750,7 +4768,8 @@ export async function runPlaygroundCompletion(input: {
     clearTimeout(timeout);
     if (!upstream.ok) {
       const payload = await upstream.json().catch(() => null);
-      const message = publicProviderErrorMessage(upstream.status);
+      const errorInfo = publicProviderErrorInfo(input.model);
+      const message = input.model === "particle-free" ? errorInfo.message : publicProviderErrorMessage(upstream.status);
       const durationMs = Date.now() - startedAt;
       await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: false, status: "provider_error", outcome: "upstream_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: durationMs, durationMs, ttftMs: durationMs, errorMessage: message });
@@ -4760,7 +4779,7 @@ export async function runPlaygroundCompletion(input: {
     const publicPayload = sanitizeModelResponsePayload(input.model, payload);
     const content = textContentFrom(publicPayload);
     if (!payload || isManagedProviderFailurePayload(payload) || !content || ((input.model === "claude-opus-5" || input.model === "claude-fable-5.1" || input.model === "gpt-6-astra") && isClaudeOpus5ZeroOutputFailure(payload))) {
-      const message = publicProviderErrorMessage();
+      const message = publicProviderErrorInfo(input.model).message;
       const durationMs = Date.now() - startedAt;
       await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider response was invalid" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: false, status: "provider_error", outcome: "upstream_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: durationMs, durationMs, ttftMs: durationMs, errorMessage: message });
@@ -4825,7 +4844,7 @@ export async function runPlaygroundCompletion(input: {
       await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
       throw new QronosPlaygroundError("invalid_messages", (error as Error).message);
     }
-    const message = publicProviderErrorMessage();
+    const message = publicProviderErrorInfo(input.model, error).message;
     await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request did not complete" });
     await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: false, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: providerContext.providerLabel, latencyMs: Date.now() - startedAt, errorMessage: message });
     throw new QronosPlaygroundError("provider_unavailable", message);
@@ -4935,17 +4954,18 @@ async function streamPlaygroundCompletion(input: {
     clearTimeout(timeout);
     if (!upstream.ok) {
       const payload = await upstream.json().catch(() => null);
-      const message = publicProviderErrorMessage(upstream.status);
+      const errorInfo = publicProviderErrorInfo(input.model);
+      const message = input.model === "particle-free" ? errorInfo.message : publicProviderErrorMessage(upstream.status);
       await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: true, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message });
       throw new QronosPlaygroundError("provider_unavailable", message);
     }
     const reader = upstream.body?.getReader();
     if (!reader) {
-      const message = publicProviderErrorMessage();
+      const message = publicProviderErrorInfo(input.model).message;
       await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider returned an empty stream" });
       await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: true, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message });
-      throw new QronosPlaygroundError("provider_unavailable", publicProviderErrorMessage());
+      throw new QronosPlaygroundError("provider_unavailable", message);
     }
 
     input.res.status(200);
@@ -5039,9 +5059,17 @@ async function streamPlaygroundCompletion(input: {
 
       input.req.off("close", onClientClose);
       input.res.off("close", onClientClose);
-    } catch {
+    } catch (streamError) {
       streamFailed = true;
-      streamFailedMessage = "The selected provider stream did not complete.";
+      const errorInfo = publicProviderErrorInfo(input.model, streamError);
+      streamFailedMessage = input.model === "particle-free" ? errorInfo.message : "The selected provider stream did not complete.";
+      if (input.model === "particle-free" && !input.res.writableEnded && !input.res.destroyed) {
+        try {
+          input.res.write(`data: ${JSON.stringify({ error: { message: errorInfo.message, type: "provider_unavailable", code: errorInfo.code } })}\n\n`);
+        } catch {
+          // Client may have disconnected.
+        }
+      }
     } finally {
       clearTimeout(timeout);
       const durationMs = Date.now() - startedAt;
@@ -5111,10 +5139,11 @@ async function streamPlaygroundCompletion(input: {
       await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
       throw new QronosPlaygroundError("invalid_messages", (error as Error).message);
     }
-    const message = publicProviderErrorMessage();
+    const errorInfo = publicProviderErrorInfo(input.model, error);
+    const message = errorInfo.message;
     await settlePartnerAwareCredit({ userId: input.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Playground streaming request did not complete" });
     await recordUsage({ requestId, userId: input.userId, modelId: input.model, source: "playground", stream: true, status: "provider_error", sourceIpHash: input.sourceIpHash, provider: providerContext.providerLabel, latencyMs: Date.now() - startedAt, errorMessage: message });
-    throw new QronosPlaygroundError("provider_unavailable", publicProviderErrorMessage());
+    throw new QronosPlaygroundError("provider_unavailable", message);
   }
 }
 
@@ -5871,11 +5900,12 @@ export function registerOpenAiGateway(app: Express) {
         await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Multimodal routing rejected" });
         return errorResponse(res, requestId, (error as any).statusCode || 400, (error as Error).message, "invalid_request_error");
       }
-      const message = publicProviderErrorMessage();
+      const errorInfo = publicProviderErrorInfo(input.model, error);
+      const message = errorInfo.message;
       const rawError = providerContext.rawErrorMessage || (error instanceof Error ? error.message : "Provider request did not complete");
       await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request did not complete" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: input.model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
-      return errorResponse(res, requestId, 503, message, "provider_unavailable");
+      return errorResponse(res, requestId, errorInfo.status, message, errorInfo.code);
     }
 
     // The timer bounded response start only. Once headers arrive, a streamed body may finish within hosting limits.
@@ -5904,13 +5934,15 @@ export function registerOpenAiGateway(app: Express) {
         await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Safety policy rejection" });
         return res.status(400).json(payload);
       }
-      const message = publicProviderErrorMessage(upstream.status);
+      const errorInfo = publicProviderErrorInfo(input.model);
+      const isParticle = input.model === "particle-free";
+      const message = isParticle ? errorInfo.message : publicProviderErrorMessage(upstream.status);
       const rawError = providerContext.rawErrorMessage
         || (payload?.error?.message ? `[${providerContext.providerLabel || 'Upstream'} HTTP ${upstream.status}] ${payload.error.message}` : `[${providerContext.providerLabel || 'Upstream'}] HTTP ${upstream.status} returned by upstream provider`);
       await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider request was not completed" });
       await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: input.model, source: "api", client, stream: Boolean(input.stream), status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
-      const status = publicProviderFailureStatus(upstream.status);
-      return errorResponse(res, requestId, status, message, "provider_unavailable");
+      const status = isParticle ? 503 : publicProviderFailureStatus(upstream.status);
+      return errorResponse(res, requestId, status, message, isParticle ? errorInfo.code : "provider_unavailable");
     }
 
     await touchApiKey(key.id);
@@ -5918,7 +5950,8 @@ export function registerOpenAiGateway(app: Express) {
       clearTimeout(timeout);
       const payload = await upstream.json().catch(() => null);
       if (!payload || isManagedProviderFailurePayload(payload) || ((input.model === "claude-opus-5" || input.model === "claude-opus-5.5" || input.model === "claude-fable-5.1" || input.model === "gpt-6-astra") && isClaudeOpus5ZeroOutputFailure(payload))) {
-        const message = publicProviderErrorMessage();
+        const errorInfo = publicProviderErrorInfo(input.model);
+        const message = errorInfo.message;
         const rawError = providerContext.rawErrorMessage || `[${providerContext.providerLabel || 'Upstream'}] Empty or zero-output response returned by provider.`;
         await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider response was invalid" });
         await recordUsage({ requestId, userId: key.userId, apiKeyId: key.id, modelId: input.model, source: "api", client, stream: false, status: "provider_error", sourceIpHash: ipHash, provider: finalizeProviderLabel(providerContext.providerLabel, providerContext), latencyMs: Date.now() - startedAt, errorMessage: message, rawErrorMessage: rawError });
@@ -5950,7 +5983,7 @@ export function registerOpenAiGateway(app: Express) {
             }).catch(() => undefined);
           }
         }
-        return errorResponse(res, requestId, 503, message, "provider_unavailable");
+        return errorResponse(res, requestId, 503, message, errorInfo.code);
       }
       const auditCtx = { userId: key.userId, userInput: firstUserText };
       const publicPayload = sanitizeModelResponsePayload(input.model as QronosModelId, payload, requestId, auditCtx);
@@ -6108,7 +6141,8 @@ export function registerOpenAiGateway(app: Express) {
     if (!reader) {
       clearTimeout(timeout);
       await settlePartnerAwareCredit({ userId: key.userId, requestId, reservedNanos, finalChargeNanos: 0, releaseReason: "Provider returned an empty stream" });
-      return errorResponse(res, requestId, 503, publicProviderErrorMessage(), "provider_unavailable");
+      const errorInfo = publicProviderErrorInfo(input.model);
+      return errorResponse(res, requestId, 503, errorInfo.message, errorInfo.code);
     }
 
     const decoder = new TextDecoder();
@@ -6320,16 +6354,17 @@ export function registerOpenAiGateway(app: Express) {
       }
       req.off("close", onClientClose);
       res.off("close", onClientClose);
-    } catch {
+    } catch (streamError) {
       streamFailed = true;
-      streamFailedMessage = "The selected provider stream did not complete.";
+      const errorInfo = publicProviderErrorInfo(input.model, streamError);
+      streamFailedMessage = input.model === "particle-free" ? errorInfo.message : "The selected provider stream did not complete.";
       if (!res.writableEnded && !res.destroyed) {
         try {
           res.write(`data: ${JSON.stringify({
             error: {
-              message: publicProviderErrorMessage(),
+              message: errorInfo.message,
               type: "provider_unavailable",
-              code: "provider_unavailable",
+              code: errorInfo.code,
             },
           })}\n\ndata: [DONE]\n\n`);
         } catch {

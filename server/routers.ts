@@ -112,6 +112,7 @@ import {
   getRecentQwen38MaxFailureLogs,
   getRecentGpt6AstraFailureLogs,
   getRecentKimiK3FailureLogs,
+  getRecentParticleFailureLogs,
   getClaudeOpus5ProviderSettings,
   updateClaudeOpus5ProviderSettings,
   setClaudeOpus5BaiPriority,
@@ -227,6 +228,9 @@ import {
   updateModelIdentityWatchListSettings,
 } from "./universalModelProviders";
 import { fetchGravityAd } from "./gravityAds";
+import { getParticleConfigView, maskParticleConfig, saveParticleConfig } from "./particleConfig";
+import { getParticleUsage, refreshParticleToken, testParticleConnection } from "./particleAuth";
+import { PARTICLE_OVERLOADED_MESSAGE } from "./particleErrors";
 
 const apiKeyLabel = z
   .string()
@@ -2132,6 +2136,109 @@ ${input.intent ? `Requested Notification Type: ${input.intent}` : ""}`;
         });
         return view;
       }),
+    particleConfig: adminProcedure.query(async () => getParticleConfigView()),
+    updateParticleConfig: adminProcedure
+      .input(
+        z.object({
+          enabled: z.boolean().optional(),
+          baseUrl: z.string().trim().max(512).optional(),
+          upstreamModel: z.string().trim().max(128).optional(),
+          authUrl: z.string().trim().max(512).optional(),
+          authAnonKey: z.string().trim().max(4096).optional(),
+          resetAuthAnonKey: z.boolean().optional(),
+          accessToken: z.string().max(32768).optional(),
+          refreshToken: z.string().max(32768).optional(),
+          installationId: z.string().trim().max(256).optional(),
+          originator: z.string().trim().max(128).optional(),
+          clientVersion: z.string().trim().max(64).optional(),
+          userAgent: z.string().trim().max(512).optional(),
+          extraHeaders: z.record(z.string(), z.string()).optional(),
+        }),
+      )
+      .mutation(async ({ ctx, input }) => {
+        try {
+          const view = await saveParticleConfig(input, ctx.user.id);
+          await writeAuditEvent({
+            actorUserId: ctx.user.id,
+            action: "particle.settings.updated",
+            entityType: "platform_setting",
+            entityId: "particle_provider_config_v1",
+            metadata: {
+              enabled: view.enabled,
+              baseUrl: view.baseUrl,
+              upstreamModel: view.upstreamModel,
+              hasAccessToken: view.hasAccessToken,
+              hasRefreshToken: view.hasRefreshToken,
+              usingDefaultAuthAnonKey: view.usingDefaultAuthAnonKey,
+              extraHeaderKeys: Object.keys(view.extraHeaders),
+              tokenStatus: view.tokenStatus,
+            },
+          });
+          return view;
+        } catch (error) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: error instanceof Error ? error.message : "Qronos AI could not save Particle settings",
+          });
+        }
+      }),
+    refreshParticleToken: adminProcedure.mutation(async ({ ctx }) => {
+      try {
+        const stored = await refreshParticleToken({ force: true, userId: ctx.user.id });
+        const view = maskParticleConfig(stored);
+        await writeAuditEvent({
+          actorUserId: ctx.user.id,
+          action: "particle.token.refreshed",
+          entityType: "platform_setting",
+          entityId: "particle_provider_config_v1",
+          metadata: {
+            hasAccessToken: view.hasAccessToken,
+            hasRefreshToken: view.hasRefreshToken,
+            tokenStatus: view.tokenStatus,
+            accessTokenExpiresAt: view.accessTokenExpiresAt,
+          },
+        });
+        return view;
+      } catch (error) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: error instanceof Error ? error.message : "Qronos AI could not refresh the Particle token",
+        });
+      }
+    }),
+    testParticleConnection: adminProcedure.mutation(async ({ ctx }) => {
+      const result = await testParticleConnection();
+      await writeAuditEvent({
+        actorUserId: ctx.user.id,
+        action: "particle.connection.tested",
+        entityType: "provider",
+        entityId: "particle",
+        metadata: {
+          ok: result.ok,
+          status: result.status,
+          httpStatus: result.httpStatus,
+          latencyMs: result.latencyMs,
+          model: result.model,
+        },
+      });
+      return result;
+    }),
+    particleUsage: adminProcedure.query(async () => {
+      try {
+        return await getParticleUsage();
+      } catch (error) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: error instanceof Error ? error.message : "Qronos AI could not fetch Particle usage",
+        });
+      }
+    }),
+    particleFailureLogs: adminProcedure.query(async () =>
+      (await getRecentParticleFailureLogs(200)).map(entry => ({
+        ...entry,
+        publicMessage: PARTICLE_OVERLOADED_MESSAGE,
+      })),
+    ),
     flags: adminProcedure.query(() => listOpenFlags()),
     accessRequests: adminProcedure
       .input(

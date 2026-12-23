@@ -155,6 +155,11 @@ jobs:
             else
               echo "::warning::partner schema was not applied; partner endpoints stay unavailable until it is"
             fi
+            if docker compose $COMPOSE_FILES run --rm --no-deps app node scripts/ensure-particle-model.mjs; then
+              echo "✅ particle-free model seed ready"
+            else
+              echo "::warning::particle-free model seed was not applied; model may not be available until it is"
+            fi
             docker compose $COMPOSE_FILES up -d --remove-orphans
             docker image prune -f
             echo "✅ Deployment completed successfully!"
