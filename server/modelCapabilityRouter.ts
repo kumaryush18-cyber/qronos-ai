@@ -1,5 +1,6 @@
 import { findAllMultimodalProviders, MultimodalProviderCandidate } from "./db";
 import { QronosChatInput, ProviderRequestContext, sanitizeUpstreamChatInput, safeFetch } from "./openaiGateway";
+import { commandCodeSessionHeaders } from "./commandCodeSession";
 import {
   computeImageHash,
   extractImagesFromMessage,
@@ -613,6 +614,7 @@ export async function routeMultimodalFailover(
       const headers = buildUpstreamRequestHeaders(key, {
         stream: Boolean(input.stream),
         url,
+        extraHeaders: commandCodeSessionHeaders(url, { fallback: context?.sessionId }),
       });
 
       const bodyPayload = sanitizeUpstreamChatInput({

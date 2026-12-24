@@ -85,6 +85,7 @@ import { latestUserMessageText, recordAdUserContext } from "./adUserContext";
 import { findPartnerByApiKey, isPartnerKeySecret } from "./partners";
 import { acquirePartnerRequestSlot, partnerGatewayKey, parsePartnerEndUserId, verifyPartnerRequestSignature } from "./partnerGateway";
 import { setPartnerRequestContext } from "./partnerContext";
+import { commandCodeSessionHeaders } from "./commandCodeSession";
 import { recordProviderHttpStatus } from "./observability";
 import { reservePartnerPaygCredit, reservePartnerTokenPlanCredit, settlePartnerAwareCredit } from "./partnerWallet";
 import { getEffectiveModelPricing } from "./creditPricing";
@@ -3430,6 +3431,7 @@ export async function forwardUniversalModelRequest(
             "Content-Type": "application/json",
             Accept: input.stream ? "text/event-stream" : "application/json",
             ...(isOpenRouterEndpoint(url) ? { "HTTP-Referer": "https://qronos.me", "X-Title": "Qronos AI" } : {}),
+            ...commandCodeSessionHeaders(url, { fallback: context?.sessionId }),
           },
           signal: responseStart.signal,
         }, sanitizedBody);
